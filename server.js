@@ -6,6 +6,7 @@ import {
   DEFAULT_CAMPUSES,
   DEFAULT_COMPETITORS,
   DEFAULT_ALERT_RULES,
+  EXCLUDED_HANDLES,
   MARKETS,
   normalizeHandle
 } from './src/config.js';
@@ -113,11 +114,26 @@ async function hydrateOnStartup() {
     ]);
 
     if (savedConfig && Array.isArray(savedConfig.campuses) && savedConfig.campuses.length) {
+      const cleanedCampuses = savedConfig.campuses.filter(
+        (c) => !EXCLUDED_HANDLES.has(normalizeHandle(c.handle))
+      );
+      const cleanedCompetitors = (
+        Array.isArray(savedConfig.competitors) ? savedConfig.competitors : DEFAULT_COMPETITORS
+      ).map((comp) => ({
+        ...comp,
+        pairedCampuses: Array.isArray(comp.pairedCampuses)
+          ? comp.pairedCampuses.filter((h) => !EXCLUDED_HANDLES.has(normalizeHandle(h)))
+          : []
+      }));
+      const hadExcluded = cleanedCampuses.length !== savedConfig.campuses.length;
       state.config = {
-        campuses: savedConfig.campuses,
-        competitors: Array.isArray(savedConfig.competitors) ? savedConfig.competitors : DEFAULT_COMPETITORS,
+        campuses: cleanedCampuses,
+        competitors: cleanedCompetitors,
         alertRules: { ...DEFAULT_ALERT_RULES, ...(savedConfig.alertRules || {}) }
       };
+      if (hadExcluded) {
+        await kvSet('config', state.config);
+      }
     }
 
     if (Array.isArray(savedHistory)) {
