@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Milan IG Pulse — Campus Instagram Watchboard &amp; Local Competition</title>
+  <meta name="description" content="Live Instagram watchboard for all 20 Milan Institute campus accounts with post stats, trend notifications, and local competitor intelligence." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">M</div>
+        <div class="brand-copy">
+          <h1>Milan IG Pulse</h1>
+          <p class="brand-sub">20 Campus Accounts · Trend Alerts · Local Competition</p>
+        </div>
+      </div>
+
+      <div class="masthead-actions">
+        <div class="sync-meta" id="sync-meta">
+          <span class="status-dot" id="status-dot"></span>
+          <span id="last-synced-text">Loading live feed…</span>
+        </div>
+        <a href="/api/export.csv" class="btn btn-secondary" id="export-csv-btn" download>
+          Export CSV
+        </a>
+        <button type="button" class="btn btn-primary" id="sync-now-btn">
+          <span class="btn-spinner" aria-hidden="true"></span>
+          <span class="btn-label">Sync Live Data</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="subbar">
+      <nav class="tab-nav" role="tablist" aria-label="Dashboard sections">
+        <button class="tab-btn active" data-tab="overview" role="tab" aria-selected="true" id="tab-overview">
+          Overview &amp; Alerts
+          <span class="tab-count" id="tab-count-alerts">0</span>
+        </button>
+        <button class="tab-btn" data-tab="posts" role="tab" aria-selected="false" id="tab-posts">
+          Post Stats &amp; Trends
+        </button>
+        <button class="tab-btn" data-tab="competition" role="tab" aria-selected="false" id="tab-competition">
+          Local Competition
+          <span class="tab-count tab-count-comp" id="tab-count-comp">0</span>
+        </button>
+        <button class="tab-btn" data-tab="campuses" role="tab" aria-selected="false" id="tab-campuses">
+          All 20 Campuses
+        </button>
+        <button class="tab-btn" data-tab="settings" role="tab" aria-selected="false" id="tab-settings">
+          Sync &amp; Alert Rules
+        </button>
+      </nav>
+
+      <div class="region-filter" aria-label="Filter by state">
+        <span class="filter-label">Region:</span>
+        <button class="chip active" data-state="ALL">All</button>
+        <button class="chip" data-state="TX">TX</button>
+        <button class="chip" data-state="CA">CA</button>
+        <button class="chip" data-state="NV">NV</button>
+        <button class="chip" data-state="NM">NM</button>
+        <button class="chip" data-state="Brand">Main</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toast-banner" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- KPI Summary Strip -->
+    <section class="kpi-strip" aria-label="Network summary metrics">
+      <article class="kpi-card">
+        <div class="kpi-label">Network Followers</div>
+        <div class="kpi-value mono" id="kpi-followers">—</div>
+        <div class="kpi-foot" id="kpi-followers-sub">Across 20 Milan accounts</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Median Engagement Rate</div>
+        <div class="kpi-value mono" id="kpi-er">—</div>
+        <div class="kpi-foot" id="kpi-er-sub">Likes + comments / followers</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Posting Velocity (7d / 30d)</div>
+        <div class="kpi-value mono" id="kpi-posts">—</div>
+        <div class="kpi-foot" id="kpi-posts-sub">Active campuses this week</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Active Notifications</div>
+        <div class="kpi-value mono" id="kpi-alerts">—</div>
+        <div class="kpi-foot" id="kpi-alerts-sub">Trend &amp; local competition alerts</div>
+      </article>
+    </section>
+
+    <!-- TAB 1: OVERVIEW & ALERTS -->
+    <section class="tab-panel active" id="panel-overview" role="tabpanel">
+      <div class="overview-grid">
+        <div class="overview-main">
+          <div class="surface">
+            <div class="surface-head">
+              <div>
+                <h2>Trend &amp; Local Competition Notifications</h2>
+                <p class="surface-sub">Real-time spikes, quiet campus reminders, rival viral posts, and local promo detections</p>
+              </div>
+              <div class="alert-controls">
+                <div class="segmented" id="alert-filter-group">
+                  <button class="seg-btn active" data-alert-filter="all">All</button>
+                  <button class="seg-btn" data-alert-filter="trend">Trends</button>
+                  <button class="seg-btn" data-alert-filter="competition">Competition</button>
+                  <button class="seg-btn" data-alert-filter="urgent">Priority</button>
+                </div>
+                <button type="button" class="link-btn hidden" id="restore-dismissed-btn">Restore dismissed</button>
+              </div>
+            </div>
+            <div class="alert-feed" id="overview-alert-feed">
+              <div class="empty-state">Loading notifications…</div>
+            </div>
+          </div>
+
+          <div class="surface mt-24">
+            <div class="surface-head">
+              <div>
+                <h2>Top Performing Campus Posts</h2>
+                <p class="surface-sub">Highest-engagement recent grid posts &amp; Reels across Milan campuses</p>
+              </div>
+              <button type="button" class="link-btn" data-jump-tab="posts">Open full Post Explorer →</button>
+            </div>
+            <div class="post-cards-grid" id="overview-top-posts"></div>
+          </div>
+        </div>
+
+        <aside class="overview-rail">
+          <div class="surface">
+            <div class="surface-head compact">
+              <div>
+                <h2>Campus Leaderboard</h2>
+                <p class="surface-sub">Click any campus for full post stats</p>
+              </div>
+              <select id="leaderboard-sort" class="select-sm" aria-label="Sort leaderboard">
+                <option value="er">By Engagement %</option>
+                <option value="followers">By Followers</option>
+                <option value="posts30d">By 30d Posts</option>
+                <option value="recency">Most Quiet First</option>
+              </select>
+            </div>
+            <div class="leaderboard-list" id="campus-leaderboard"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- TAB 2: POST STATS & TRENDS -->
+    <section class="tab-panel" id="panel-posts" role="tabpanel">
+      <div class="insights-row">
+        <div class="surface">
+          <div class="surface-head compact">
+            <div>
+              <h2>Format Effectiveness</h2>
+              <p class="surface-sub">Avg interactions per post across Milan accounts</p>
+            </div>
+          </div>
+          <div id="format-bars" class="bar-stack"></div>
+        </div>
+
+        <div class="surface">
+          <div class="surface-head compact">
+            <div>
+              <h2>Engagement by Day of Week</h2>
+              <p class="surface-sub">Best days to publish across the network (UTC)</p>
+            </div>
+          </div>
+          <div id="dow-chart" class="dow-chart"></div>
+        </div>
+
+        <div class="surface">
+          <div class="surface-head compact">
+            <div>
+              <h2>Top Performing Hashtags</h2>
+              <p class="surface-sub">Ranked by avg interactions (min 2 posts)</p>
+            </div>
+          </div>
+          <div id="hashtag-cloud" class="hashtag-list"></div>
+        </div>
+      </div>
+
+      <div class="surface mt-24">
+        <div class="surface-head">
+          <div>
+            <h2>Post Stats Explorer</h2>
+            <p class="surface-sub" id="post-explorer-count">Recent posts across all 20 Milan Institute accounts</p>
+          </div>
+          <div class="toolbar">
+            <input type="search" id="post-search" class="input-sm" placeholder="Search captions or #hashtags…" />
+            <select id="post-campus-filter" class="select-sm" aria-label="Filter by campus">
+              <option value="ALL">All 20 Campuses</option>
+            </select>
+            <select id="post-format-filter" class="select-sm" aria-label="Filter by format">
+              <option value="ALL">All Formats</option>
+              <option value="Reel / Video">Reels / Videos</option>
+              <option value="Carousel">Carousels</option>
+              <option value="Photo">Photos</option>
+            </select>
+            <select id="post-sort" class="select-sm" aria-label="Sort posts">
+              <option value="interactions">Highest Engagement</option>
+              <option value="multiplier">Biggest Breakout (× Avg)</option>
+              <option value="recent">Most Recent</option>
+              <option value="comments">Most Comments</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="posts-table">
+            <thead>
+              <tr>
+                <th>Post</th>
+                <th>Campus</th>
+                <th>Format</th>
+                <th class="num">Likes</th>
+                <th class="num">Comments</th>
+                <th class="num">vs Campus Avg</th>
+                <th>Published</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="posts-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: LOCAL COMPETITION -->
+    <section class="tab-panel" id="panel-competition" role="tabpanel">
+      <div class="comp-top-grid">
+        <div class="surface">
+          <div class="surface-head">
+            <div>
+              <h2>Local Competition Alerts</h2>
+              <p class="surface-sub">Rival viral posts, active enrollment/salon promos, and posting cadence gaps in your markets</p>
+            </div>
+          </div>
+          <div class="alert-feed" id="competition-alert-feed"></div>
+        </div>
+
+        <div class="surface">
+          <div class="surface-head compact">
+            <div>
+              <h2>Add Local Competitor</h2>
+              <p class="surface-sub">Track any local beauty or career school IG handle (~$0.003 to fetch)</p>
+            </div>
+          </div>
+          <form id="add-competitor-form" class="stack-form">
+            <div class="form-row">
+              <label for="comp-handle">Instagram Handle or URL</label>
+              <input type="text" id="comp-handle" required placeholder="@rivalbeautyschool or instagram.com/..." />
+            </div>
+            <div class="form-row">
+              <label for="comp-name">School / Account Name</label>
+              <input type="text" id="comp-name" required placeholder="e.g. Aveda Institute San Antonio" />
+            </div>
+            <div class="form-row">
+              <label for="comp-market">Target Market</label>
+              <select id="comp-market" required></select>
+            </div>
+            <div class="form-row">
+              <label for="comp-notes">Notes (optional)</label>
+              <input type="text" id="comp-notes" placeholder="Programs or why we watch them" />
+            </div>
+            <button type="submit" class="btn btn-primary full-width" id="add-comp-submit">
+              Add &amp; Fetch Live Stats
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <div class="surface mt-24">
+        <div class="surface-head">
+          <div>
+            <h2>Market-by-Market Head-to-Head</h2>
+            <p class="surface-sub">Milan Institute campuses compared directly against local competitors in the same region</p>
+          </div>
+        </div>
+        <div id="market-matchups-grid" class="matchups-grid"></div>
+      </div>
+
+      <div class="surface mt-24">
+        <div class="surface-head">
+          <div>
+            <h2>Tracked Competitor Watchlist</h2>
+            <p class="surface-sub">Manage all monitored rival accounts and jump to their latest top posts</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Competitor</th>
+                <th>Market</th>
+                <th class="num">Followers</th>
+                <th class="num">Posts (30d)</th>
+                <th class="num">Avg Eng</th>
+                <th class="num">ER %</th>
+                <th class="num">Reels %</th>
+                <th>Last Post</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="competitors-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: ALL 20 CAMPUSES -->
+    <section class="tab-panel" id="panel-campuses" role="tabpanel">
+      <div class="surface">
+        <div class="surface-head">
+          <div>
+            <h2>All 20 Milan Institute Accounts</h2>
+            <p class="surface-sub">Complete campus scorecard — click any row to inspect bio, format breakdown, and recent posts</p>
+          </div>
+          <div class="toolbar">
+            <input type="search" id="campus-search" class="input-sm" placeholder="Filter campuses…" />
+            <select id="campus-health-filter" class="select-sm" aria-label="Filter by status">
+              <option value="ALL">All Statuses</option>
+              <option value="trending">Trending / Breakout</option>
+              <option value="active">Active</option>
+              <option value="warning">Due Soon (7–13d)</option>
+              <option value="urgent">Needs Post (14d+ / 0)</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Campus</th>
+                <th>Market</th>
+                <th>Status</th>
+                <th class="num">Followers</th>
+                <th class="num">Total Posts</th>
+                <th class="num">7d / 30d</th>
+                <th class="num">Avg Likes</th>
+                <th class="num">Avg Cmts</th>
+                <th class="num">ER %</th>
+                <th class="num">Reels %</th>
+                <th>Last Posted</th>
+              </tr>
+            </thead>
+            <tbody id="campuses-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: SYNC & ALERT RULES -->
+    <section class="tab-panel" id="panel-settings" role="tabpanel">
+      <div class="settings-grid">
+        <div class="surface">
+          <div class="surface-head compact">
+            <div>
+              <h2>Apify Connection &amp; Monthly Budget</h2>
+              <p class="surface-sub">Data persists in your Apify Key-Value Store so Render restarts never lose history</p>
+            </div>
+          </div>
+          <div class="usage-panel" id="apify-usage-panel"></div>
+        </div>
+
+        <div class="surface">
+          <div class="surface-head compact">
+            <div>
+              <h2>Notification Thresholds</h2>
+              <p class="surface-sub">Tune when Trend and Local Competition alerts fire across your dashboard</p>
+            </div>
+          </div>
+          <form id="rules-form" class="stack-form">
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label for="rule-breakout">Breakout Post Multiplier (× campus avg)</label>
+                <input type="number" step="0.1" min="1.2" max="10" id="rule-breakout" />
+              </div>
+              <div class="form-row">
+                <label for="rule-min-eng">Min Interactions for Breakout</label>
+                <input type="number" min="3" max="500" id="rule-min-eng" />
+              </div>
+              <div class="form-row">
+                <label for="rule-stale-warn">Quiet Campus Warning (days)</label>
+                <input type="number" min="2" max="30" id="rule-stale-warn" />
+              </div>
+              <div class="form-row">
+                <label for="rule-stale-urgent">Quiet Campus Urgent (days)</label>
+                <input type="number" min="5" max="60" id="rule-stale-urgent" />
+              </div>
+              <div class="form-row">
+                <label for="rule-promo-days">Competitor Promo Window (days)</label>
+                <input type="number" min="3" max="45" id="rule-promo-days" />
+              </div>
+              <div class="form-row">
+                <label for="rule-cadence-ratio">Rival Out-Posting Alert Ratio (×)</label>
+                <input type="number" step="0.1" min="1.1" max="5" id="rule-cadence-ratio" />
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary" id="save-rules-btn">Save Rules &amp; Recalculate Alerts</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Campus / Competitor Deep-Dive Drawer -->
+  <div class="drawer-backdrop hidden" id="drawer-backdrop"></div>
+  <aside class="drawer hidden" id="account-drawer" aria-label="Account details">
+    <div class="drawer-head">
+      <div class="drawer-title-group" id="drawer-header-content"></div>
+      <button type="button" class="icon-close" id="drawer-close-btn" aria-label="Close drawer">✕</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
