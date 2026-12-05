@@ -1,3 +1,5 @@
+export const EXCLUDED_HANDLES = new Set(['milaninstitutefresno.west']);
+
 export const DEFAULT_CAMPUSES = [
   {
     handle: 'milaninstitute',
@@ -61,15 +63,6 @@ export const DEFAULT_CAMPUSES = [
     market: 'Central Valley, CA',
     category: 'campus',
     url: 'https://www.instagram.com/milaninstitutefresno/'
-  },
-  {
-    handle: 'milaninstitutefresno.west',
-    name: 'Fresno West',
-    city: 'Fresno',
-    state: 'CA',
-    market: 'Central Valley, CA',
-    category: 'campus',
-    url: 'https://www.instagram.com/milaninstitutefresno.west/'
   },
   {
     handle: 'milaninstitutehouston',
@@ -187,7 +180,7 @@ export const DEFAULT_COMPETITORS = [
     name: 'Paul Mitchell The School Fresno',
     market: 'Central Valley, CA',
     state: 'CA',
-    pairedCampuses: ['milaninstitutefresno', 'milaninstitutefresno.west', 'milaninstitutevisalia', 'milaninstitutemerced'],
+    pairedCampuses: ['milaninstitutefresno', 'milaninstitutevisalia', 'milaninstitutemerced'],
     notes: 'Direct local beauty & cosmetology rival in Fresno'
   },
   {
