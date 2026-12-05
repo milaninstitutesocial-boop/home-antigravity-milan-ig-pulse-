@@ -388,7 +388,7 @@ export function buildAnalyticsSnapshot({
         type: 'format_trend',
         severity: 'positive',
         title: `${pluralizeFormat(winner.format)} are outperforming ${pluralizeFormat(runnerUp.format)} by ${lift}×`,
-        summary: `Across all 20 Milan accounts, ${pluralizeFormat(winner.format)} average ${winner.avgInteractions} interactions vs ${runnerUp.avgInteractions} for ${pluralizeFormat(runnerUp.format)} (${winner.sharePct}% of recent feed mix).`,
+        summary: `Across all ${campuses.length} Milan accounts, ${pluralizeFormat(winner.format)} average ${winner.avgInteractions} interactions vs ${runnerUp.avgInteractions} for ${pluralizeFormat(runnerUp.format)} (${winner.sharePct}% of recent feed mix).`,
         handle: 'milaninstitute',
         accountName: 'Milan Network',
         market: 'National',
