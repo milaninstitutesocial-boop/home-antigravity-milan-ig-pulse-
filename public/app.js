@@ -133,7 +133,7 @@ function populateStaticSelects() {
   const campusSelect = document.getElementById('post-campus-filter');
   const prevVal = campusSelect.value;
   campusSelect.innerHTML =
-    '<option value="ALL">All 20 Campuses</option>' +
+    `<option value="ALL">All ${snapshot.campuses.length} Campuses</option>` +
     snapshot.campuses
       .slice()
       .sort((a, b) => a.name.localeCompare(b.name))

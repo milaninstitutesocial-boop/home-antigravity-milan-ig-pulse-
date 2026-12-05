@@ -3,68 +3,73 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Milan IG Pulse — Campus Instagram Watchboard &amp; Local Competition</title>
-  <meta name="description" content="Live Instagram watchboard for all 20 Milan Institute campus accounts with post stats, trend notifications, and local competitor intelligence." />
+  <title>Milan Institute · IG Pulse — Campus Watchboard &amp; Local Competition</title>
+  <meta name="description" content="Live Instagram watchboard for Milan Institute campus accounts with post stats, trend notifications, and local competitor intelligence." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Didact+Gothic&family=JetBrains+Mono:wght@400;500;600&family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <header class="masthead">
-    <div class="masthead-inner">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">M</div>
-        <div class="brand-copy">
-          <h1>Milan IG Pulse</h1>
-          <p class="brand-sub">20 Campus Accounts · Trend Alerts · Local Competition</p>
+    <div class="masthead-bar">
+      <div class="masthead-inner">
+        <div class="brand">
+          <img src="/milan-logo.png" alt="Milan Institute" class="brand-logo" />
+          <div class="brand-divider" aria-hidden="true"></div>
+          <div class="brand-copy">
+            <h1>IG PULSE</h1>
+            <p class="brand-sub">19 Active Campuses · Trend Alerts · Local Competition</p>
+          </div>
         </div>
-      </div>
 
-      <div class="masthead-actions">
-        <div class="sync-meta" id="sync-meta">
-          <span class="status-dot" id="status-dot"></span>
-          <span id="last-synced-text">Loading live feed…</span>
+        <div class="masthead-actions">
+          <div class="sync-meta" id="sync-meta">
+            <span class="status-dot" id="status-dot"></span>
+            <span id="last-synced-text">Loading live feed…</span>
+          </div>
+          <a href="/api/export.csv" class="btn btn-header-outline" id="export-csv-btn" download>
+            Export CSV
+          </a>
+          <button type="button" class="btn btn-primary" id="sync-now-btn">
+            <span class="btn-spinner" aria-hidden="true"></span>
+            <span class="btn-label">Sync Live Data</span>
+          </button>
         </div>
-        <a href="/api/export.csv" class="btn btn-secondary" id="export-csv-btn" download>
-          Export CSV
-        </a>
-        <button type="button" class="btn btn-primary" id="sync-now-btn">
-          <span class="btn-spinner" aria-hidden="true"></span>
-          <span class="btn-label">Sync Live Data</span>
-        </button>
       </div>
     </div>
 
-    <div class="subbar">
-      <nav class="tab-nav" role="tablist" aria-label="Dashboard sections">
-        <button class="tab-btn active" data-tab="overview" role="tab" aria-selected="true" id="tab-overview">
-          Overview &amp; Alerts
-          <span class="tab-count" id="tab-count-alerts">0</span>
-        </button>
-        <button class="tab-btn" data-tab="posts" role="tab" aria-selected="false" id="tab-posts">
-          Post Stats &amp; Trends
-        </button>
-        <button class="tab-btn" data-tab="competition" role="tab" aria-selected="false" id="tab-competition">
-          Local Competition
-          <span class="tab-count tab-count-comp" id="tab-count-comp">0</span>
-        </button>
-        <button class="tab-btn" data-tab="campuses" role="tab" aria-selected="false" id="tab-campuses">
-          All 20 Campuses
-        </button>
-        <button class="tab-btn" data-tab="settings" role="tab" aria-selected="false" id="tab-settings">
-          Sync &amp; Alert Rules
-        </button>
-      </nav>
+    <div class="subbar-wrap">
+      <div class="subbar">
+        <nav class="tab-nav" role="tablist" aria-label="Dashboard sections">
+          <button class="tab-btn active" data-tab="overview" role="tab" aria-selected="true" id="tab-overview">
+            Overview &amp; Alerts
+            <span class="tab-count" id="tab-count-alerts">0</span>
+          </button>
+          <button class="tab-btn" data-tab="posts" role="tab" aria-selected="false" id="tab-posts">
+            Post Stats &amp; Trends
+          </button>
+          <button class="tab-btn" data-tab="competition" role="tab" aria-selected="false" id="tab-competition">
+            Local Competition
+            <span class="tab-count tab-count-comp" id="tab-count-comp">0</span>
+          </button>
+          <button class="tab-btn" data-tab="campuses" role="tab" aria-selected="false" id="tab-campuses">
+            All 19 Campuses
+          </button>
+          <button class="tab-btn" data-tab="settings" role="tab" aria-selected="false" id="tab-settings">
+            Sync &amp; Alert Rules
+          </button>
+        </nav>
 
-      <div class="region-filter" aria-label="Filter by state">
-        <span class="filter-label">Region:</span>
-        <button class="chip active" data-state="ALL">All</button>
-        <button class="chip" data-state="TX">TX</button>
-        <button class="chip" data-state="CA">CA</button>
-        <button class="chip" data-state="NV">NV</button>
-        <button class="chip" data-state="NM">NM</button>
-        <button class="chip" data-state="Brand">Main</button>
+        <div class="region-filter" aria-label="Filter by state">
+          <span class="filter-label">Region:</span>
+          <button class="chip active" data-state="ALL">All</button>
+          <button class="chip" data-state="TX">TX</button>
+          <button class="chip" data-state="CA">CA</button>
+          <button class="chip" data-state="NV">NV</button>
+          <button class="chip" data-state="NM">NM</button>
+          <button class="chip" data-state="Brand">Main</button>
+        </div>
       </div>
     </div>
   </header>
@@ -77,7 +82,7 @@
       <article class="kpi-card">
         <div class="kpi-label">Network Followers</div>
         <div class="kpi-value mono" id="kpi-followers">—</div>
-        <div class="kpi-foot" id="kpi-followers-sub">Across 20 Milan accounts</div>
+        <div class="kpi-foot" id="kpi-followers-sub">Across 19 Milan accounts</div>
       </article>
       <article class="kpi-card">
         <div class="kpi-label">Median Engagement Rate</div>
@@ -191,12 +196,12 @@
         <div class="surface-head">
           <div>
             <h2>Post Stats Explorer</h2>
-            <p class="surface-sub" id="post-explorer-count">Recent posts across all 20 Milan Institute accounts</p>
+            <p class="surface-sub" id="post-explorer-count">Recent posts across all 19 Milan Institute accounts</p>
           </div>
           <div class="toolbar">
             <input type="search" id="post-search" class="input-sm" placeholder="Search captions or #hashtags…" />
             <select id="post-campus-filter" class="select-sm" aria-label="Filter by campus">
-              <option value="ALL">All 20 Campuses</option>
+              <option value="ALL">All 19 Campuses</option>
             </select>
             <select id="post-format-filter" class="select-sm" aria-label="Filter by format">
               <option value="ALL">All Formats</option>
@@ -319,7 +324,7 @@
       <div class="surface">
         <div class="surface-head">
           <div>
-            <h2>All 20 Milan Institute Accounts</h2>
+            <h2>All 19 Milan Institute Accounts</h2>
             <p class="surface-sub">Complete campus scorecard — click any row to inspect bio, format breakdown, and recent posts</p>
           </div>
           <div class="toolbar">
