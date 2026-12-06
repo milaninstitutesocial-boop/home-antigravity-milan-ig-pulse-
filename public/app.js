@@ -10,7 +10,11 @@ const state = {
   postFormat: 'ALL',
   postSort: 'interactions',
   campusSearch: '',
-  campusHealth: 'ALL'
+  campusHealth: 'ALL',
+  trendCategory: 'all',
+  trendsExpanded: false,
+  trendSourcesOpen: false,
+  trendsSyncing: false
 };
 
 function esc(str) {
@@ -435,6 +439,8 @@ function renderPostsTab() {
         .join('')
     : `<div class="empty-state">Not enough recurring hashtags yet.</div>`;
 
+  renderReplicableTrends();
+
   // Post Explorer table
   const q = state.postSearch.trim().toLowerCase();
   let posts = snapshot.recentCampusPosts.filter((p) => {
@@ -498,6 +504,128 @@ function renderPostsTab() {
         )
         .join('')
     : `<tr><td colspan="8" class="empty-state">No posts match your filters.</td></tr>`;
+}
+
+function renderReplicableTrends() {
+  const trends = state.data?.snapshot?.replicableTrends;
+  const grid = document.getElementById('replicable-trends-grid');
+  const sourcesDrawer = document.getElementById('trend-sources-drawer');
+  const sourcesList = document.getElementById('trend-sources-list');
+  const showMoreWrap = document.getElementById('trends-show-more-wrap');
+  const showMoreBtn = document.getElementById('trends-show-more-btn');
+  const refreshBtn = document.getElementById('refresh-trends-btn');
+
+  if (!grid || !trends) return;
+
+  if (sourcesDrawer) {
+    sourcesDrawer.classList.toggle('hidden', !state.trendSourcesOpen);
+  }
+  if (refreshBtn) {
+    refreshBtn.classList.toggle('loading', Boolean(state.trendsSyncing));
+    refreshBtn.disabled = Boolean(state.trendsSyncing || state.data?.syncInProgress);
+  }
+
+  // Render tracked trend sources chips
+  if (sourcesList) {
+    sourcesList.innerHTML = (trends.sources || [])
+      .map(
+        (s) => `
+        <span class="source-chip" title="${esc(s.name)} (${esc(s.categoryLabel)}) · ${fmtNum(s.followers)} followers">
+          <span class="cat-dot ${esc(s.category)}"></span>
+          <span>@${esc(s.handle)}</span>
+          <button type="button" class="source-chip-remove" data-remove-trend-source="${esc(s.handle)}" aria-label="Remove @${esc(s.handle)}">✕</button>
+        </span>
+      `
+      )
+      .join('');
+  }
+
+  // Update category button labels with counts
+  const counts = trends.countsByCategory || {};
+  document.querySelectorAll('#trend-cat-filter .seg-btn').forEach((btn) => {
+    const cat = btn.dataset.trendCat;
+    const baseLabels = {
+      all: 'All',
+      cosmetology: 'Cosmetology',
+      esthetician: 'Esthetician',
+      barbering: 'Barbering',
+      pop_culture: 'Pop Culture'
+    };
+    const c = counts[cat];
+    btn.textContent = typeof c === 'number' ? `${baseLabels[cat]} (${c})` : baseLabels[cat];
+    btn.classList.toggle('active', cat === state.trendCategory);
+  });
+
+  const filtered =
+    state.trendCategory === 'all'
+      ? trends.items || []
+      : (trends.items || []).filter((t) => t.category === state.trendCategory);
+
+  if (!filtered.length) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">No trends loaded for this category yet. Click <strong>Refresh Trends</strong> to fetch the latest posts.</div>`;
+    showMoreWrap?.classList.add('hidden');
+    return;
+  }
+
+  const limit = state.trendCategory === 'all' && !state.trendsExpanded ? 6 : filtered.length;
+  const visible = filtered.slice(0, limit);
+
+  grid.innerHTML = visible
+    .map((t) => {
+      const liftLabel =
+        t.vsAccountAvg && t.vsAccountAvg >= 1.2
+          ? `${t.format} · ${t.vsAccountAvg}× avg`
+          : t.format;
+      const fallbackHtml = `<div class="post-media-fallback"><strong>@${esc(t.sourceHandle)}</strong><span>Watch on Instagram ↗</span></div>`;
+      return `
+        <article class="trend-card" data-trend-id="${esc(t.id)}">
+          <a href="${esc(t.url)}" target="_blank" rel="noopener" class="trend-card-media">
+            ${
+              t.displayUrl
+                ? `<img src="${esc(imgProxy(t.displayUrl))}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'post-media-fallback\\'><strong>@${esc(t.sourceHandle)}</strong><span>Watch on Instagram ↗</span></div>'" />`
+                : fallbackHtml
+            }
+            <span class="trend-cat-badge ${esc(t.category)}">${esc(t.categoryLabel)}</span>
+            <span class="trend-lift-badge">${esc(liftLabel)}</span>
+          </a>
+          <div class="trend-card-body">
+            <div class="trend-source-row">
+              <span class="trend-source-name">${esc(t.sourceName)} <span style="font-weight:500;color:var(--ink-muted)">@${esc(t.sourceHandle)}</span></span>
+              <span class="trend-source-meta">${fmtRelative(t.timestamp)}</span>
+            </div>
+            <div class="trend-archetype-row">
+              <span class="pill pill-trend">${esc(t.archetype)}</span>
+              <span class="pill pill-neutral">${esc(t.effort)}</span>
+            </div>
+            <p class="trend-caption">${esc(t.caption || '(Visual trend post)')}</p>
+            <div class="playbook-box">
+              <div class="playbook-label">How Campuses Can Replicate</div>
+              <p class="playbook-text">${esc(t.replicationPlaybook)}</p>
+              ${t.starterHashtags?.length ? `<div class="playbook-tags">${esc(t.starterHashtags.join(' '))}</div>` : ''}
+            </div>
+            <div class="trend-card-foot">
+              <span class="trend-stats-mini">${t.likesHidden ? 'Likes hidden' : `${fmtNum(t.likes)} likes`} · ${fmtNum(t.comments)} cmts</span>
+              <div class="trend-foot-actions">
+                <button type="button" class="btn btn-secondary btn-xs" data-copy-brief="${esc(t.id)}">Copy Brief</button>
+                <a class="btn btn-secondary btn-xs" href="${esc(t.url)}" target="_blank" rel="noopener">IG ↗</a>
+              </div>
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+
+  if (showMoreWrap && showMoreBtn) {
+    if (state.trendCategory === 'all' && filtered.length > 6) {
+      showMoreWrap.classList.remove('hidden');
+      showMoreBtn.textContent = state.trendsExpanded
+        ? 'Show fewer trends'
+        : `Show all ${filtered.length} replicable trends`;
+    } else {
+      showMoreWrap.classList.add('hidden');
+    }
+  }
 }
 
 function renderCompetitionTab() {
@@ -791,6 +919,74 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  const trendCatBtn = e.target.closest('#trend-cat-filter .seg-btn');
+  if (trendCatBtn) {
+    state.trendCategory = trendCatBtn.dataset.trendCat;
+    state.trendsExpanded = false;
+    renderReplicableTrends();
+    return;
+  }
+
+  if (e.target.closest('#toggle-trend-sources-btn')) {
+    state.trendSourcesOpen = !state.trendSourcesOpen;
+    renderReplicableTrends();
+    return;
+  }
+
+  if (e.target.closest('#trends-show-more-btn')) {
+    state.trendsExpanded = !state.trendsExpanded;
+    renderReplicableTrends();
+    return;
+  }
+
+  const copyBriefBtn = e.target.closest('[data-copy-brief]');
+  if (copyBriefBtn) {
+    const id = copyBriefBtn.dataset.copyBrief;
+    const item = (state.data?.snapshot?.replicableTrends?.items || []).find((t) => t.id === id);
+    if (item) {
+      const brief = [
+        `MILAN CAMPUS TREND BRIEF (${item.categoryLabel} · ${item.format})`,
+        `Trend Format: ${item.archetype} (${item.effort})`,
+        `Reference Post: ${item.url} (@${item.sourceHandle})`,
+        ``,
+        `How to Film / Replicate:`,
+        item.replicationPlaybook,
+        ``,
+        `Starter Hashtags: ${(item.starterHashtags || []).join(' ')}`
+      ].join('\n');
+      try {
+        await navigator.clipboard.writeText(brief);
+        const orig = copyBriefBtn.textContent;
+        copyBriefBtn.textContent = 'Copied ✓';
+        setTimeout(() => {
+          copyBriefBtn.textContent = orig;
+        }, 2000);
+        showToast('Campus filming brief copied to clipboard — ready to paste to your campus team!');
+      } catch {
+        showToast('Could not access clipboard in this browser.', 'error');
+      }
+    }
+    return;
+  }
+
+  const removeTrendBtn = e.target.closest('[data-remove-trend-source]');
+  if (removeTrendBtn) {
+    const handle = removeTrendBtn.dataset.removeTrendSource;
+    if (!confirm(`Remove @${handle} from your Instagram trend sources?`)) return;
+    try {
+      const res = await fetch(`/api/trend-sources/${encodeURIComponent(handle)}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to remove source');
+      state.data.snapshot = json.snapshot;
+      state.data.config = json.config;
+      renderReplicableTrends();
+      showToast(`Removed @${handle} from tracked trend sources.`);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+    return;
+  }
+
   const dismissBtn = e.target.closest('[data-dismiss-alert]');
   if (dismissBtn) {
     state.dismissedAlerts.add(dismissBtn.dataset.dismissAlert);
@@ -962,6 +1158,64 @@ document.getElementById('rules-form').addEventListener('submit', async (e) => {
     showToast(err.message, 'error');
   } finally {
     btn.disabled = false;
+  }
+});
+
+document.getElementById('refresh-trends-btn')?.addEventListener('click', async () => {
+  if (!state.data || state.trendsSyncing || state.data.syncInProgress) return;
+  state.trendsSyncing = true;
+  renderReplicableTrends();
+  showToast('Refreshing live Cosmetology, Esthetician, Barbering & Pop Culture trends (~$0.03)…');
+
+  try {
+    const res = await fetch('/api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope: 'trends' })
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || `Trends sync failed (${res.status})`);
+    state.data.snapshot = json.snapshot;
+    if (json.apifyUsage) state.data.apifyUsage = json.apifyUsage;
+    showToast(`Trends updated! Refreshed ${json.scrapedCount} creator feeds ($${Number(json.usageUsd || 0).toFixed(4)}).`);
+  } catch (err) {
+    showToast(`Trend refresh failed: ${err.message}`, 'error');
+  } finally {
+    state.trendsSyncing = false;
+    renderAll();
+  }
+});
+
+document.getElementById('add-trend-source-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('add-trend-src-submit');
+  const handle = document.getElementById('trend-src-handle').value.trim();
+  const name = document.getElementById('trend-src-name').value.trim();
+  const category = document.getElementById('trend-src-cat').value;
+
+  btn.disabled = true;
+  btn.textContent = 'Fetching…';
+
+  try {
+    const res = await fetch('/api/trend-sources', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ handle, name, category, syncNow: true })
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Could not add trend source');
+    state.data.snapshot = json.snapshot;
+    state.data.config = json.config;
+    if (json.apifyUsage) state.data.apifyUsage = json.apifyUsage;
+    e.target.reset();
+    renderReplicableTrends();
+    if (json.warning) showToast(json.warning, 'error');
+    else showToast(`Added @${json.source.handle} and loaded live trends!`);
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Add & Fetch';
   }
 });
 

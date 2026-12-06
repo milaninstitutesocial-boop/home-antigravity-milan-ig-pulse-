@@ -1387,18 +1387,289 @@ a:hover {
   font-size: 13.5px;
 }
 
+/* Replicable Instagram Trends Section */
+.trends-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.trend-sources-drawer {
+  padding: 16px 22px;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--brand-platinum);
+}
+
+.trend-sources-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.sources-heading {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--brand-black);
+}
+
+.sources-sub {
+  font-size: 12px;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.inline-source-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.trend-sources-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  font-size: 12px;
+  color: var(--brand-black);
+}
+
+.source-chip .cat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.cat-dot.cosmetology { background: var(--brand-plum); }
+.cat-dot.esthetician { background: #0f766e; }
+.cat-dot.barbering { background: var(--brand-black); }
+.cat-dot.pop_culture { background: #1d4ed8; }
+
+.source-chip-remove {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.source-chip-remove:hover {
+  color: var(--urgent);
+}
+
+.trends-grid {
+  padding: 20px 22px 22px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.trend-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.trend-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--brand-plum-border);
+}
+
+.trend-card-media {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  background: linear-gradient(145deg, #f3f3f4 0%, #e9e9e9 100%);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.trend-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.trend-cat-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 3px 8px;
+  border-radius: 3px;
+  color: #ffffff;
+}
+
+.trend-cat-badge.cosmetology { background: var(--brand-plum); }
+.trend-cat-badge.esthetician { background: #0f766e; }
+.trend-cat-badge.barbering { background: var(--brand-black); }
+.trend-cat-badge.pop_culture { background: #1d4ed8; }
+
+.trend-lift-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: rgba(0, 0, 0, 0.84);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: 3px;
+}
+
+.trend-card-body {
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+
+.trend-source-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.trend-source-name {
+  font-weight: 700;
+  color: var(--brand-black);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trend-source-meta {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.trend-archetype-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.trend-caption {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.playbook-box {
+  background: var(--brand-plum-soft);
+  border-left: 3px solid var(--brand-plum);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  padding: 10px 12px;
+  flex: 1;
+}
+
+.playbook-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--brand-plum);
+  margin-bottom: 4px;
+}
+
+.playbook-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--brand-black);
+}
+
+.playbook-tags {
+  margin-top: 7px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+  word-break: break-word;
+}
+
+.trend-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--brand-platinum);
+}
+
+.trend-stats-mini {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.trend-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-xs {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+.trends-footer {
+  padding: 0 22px 20px;
+  display: flex;
+  justify-content: center;
+}
+
 /* Responsive */
 @media (max-width: 1120px) {
   .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .overview-grid, .comp-top-grid, .settings-grid { grid-template-columns: 1fr; }
   .insights-row { grid-template-columns: 1fr; }
   .matchups-grid { grid-template-columns: 1fr; }
+  .trends-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 720px) {
   .masthead-inner, .subbar, .container { padding-left: 14px; padding-right: 14px; }
   .kpi-strip { grid-template-columns: 1fr; }
-  .post-cards-grid { grid-template-columns: 1fr; }
+  .post-cards-grid, .trends-grid { grid-template-columns: 1fr; }
   .form-grid-2 { grid-template-columns: 1fr; }
   .drawer-stats { grid-template-columns: repeat(2, 1fr); }
   .drawer-posts { grid-template-columns: 1fr; }

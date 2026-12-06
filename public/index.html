@@ -192,6 +192,59 @@
         </div>
       </div>
 
+      <!-- REPLICABLE INSTAGRAM TRENDS (sits directly under the first 2 rows of cards) -->
+      <div class="surface mt-24" id="replicable-trends-section">
+        <div class="surface-head">
+          <div>
+            <h2>Replicable Instagram Trends</h2>
+            <p class="surface-sub">Live high-performing formats across Cosmetology, Esthetician, Barbering &amp; Pop Culture — ready for campuses to film</p>
+          </div>
+          <div class="trends-controls">
+            <div class="segmented" id="trend-cat-filter">
+              <button class="seg-btn active" data-trend-cat="all">All</button>
+              <button class="seg-btn" data-trend-cat="cosmetology">Cosmetology</button>
+              <button class="seg-btn" data-trend-cat="esthetician">Esthetician</button>
+              <button class="seg-btn" data-trend-cat="barbering">Barbering</button>
+              <button class="seg-btn" data-trend-cat="pop_culture">Pop Culture</button>
+            </div>
+            <button type="button" class="btn btn-secondary" id="toggle-trend-sources-btn">Sources</button>
+            <button type="button" class="btn btn-primary" id="refresh-trends-btn">
+              <span class="btn-spinner" aria-hidden="true"></span>
+              <span class="btn-label">Refresh Trends</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="trend-sources-drawer hidden" id="trend-sources-drawer">
+          <div class="trend-sources-top">
+            <div>
+              <div class="sources-heading">Tracked Trendsetter Accounts</div>
+              <div class="sources-sub">Add any Cosmetology, Esthetician, Barbering, or Pop Culture creator (~$0.003 to fetch)</div>
+            </div>
+            <form id="add-trend-source-form" class="inline-source-form">
+              <input type="text" id="trend-src-handle" required placeholder="@handle or IG URL" class="input-sm" />
+              <input type="text" id="trend-src-name" required placeholder="Account name" class="input-sm" />
+              <select id="trend-src-cat" class="select-sm" aria-label="Trend category">
+                <option value="cosmetology">Cosmetology</option>
+                <option value="esthetician">Esthetician</option>
+                <option value="barbering">Barbering</option>
+                <option value="pop_culture">Pop Culture</option>
+              </select>
+              <button type="submit" class="btn btn-primary" id="add-trend-src-submit">Add &amp; Fetch</button>
+            </form>
+          </div>
+          <div class="trend-sources-chips" id="trend-sources-list"></div>
+        </div>
+
+        <div class="trends-grid" id="replicable-trends-grid">
+          <div class="empty-state">Loading live replicable trends…</div>
+        </div>
+
+        <div class="trends-footer hidden" id="trends-show-more-wrap">
+          <button type="button" class="btn btn-secondary" id="trends-show-more-btn">Show more trends</button>
+        </div>
+      </div>
+
       <div class="surface mt-24">
         <div class="surface-head">
           <div>
