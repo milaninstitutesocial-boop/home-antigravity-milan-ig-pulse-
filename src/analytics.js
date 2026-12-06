@@ -1,4 +1,5 @@
-import { DEFAULT_ALERT_RULES } from './config.js';
+import { DEFAULT_ALERT_RULES, DEFAULT_TREND_SOURCES } from './config.js';
+import { buildReplicableTrends } from './trends.js';
 
 const PROMO_PATTERNS = [
   { label: 'Enrollment Push', regex: /\b(now enrolling|enroll today|enroll now|next class|class start|start date|apply now|register now|admissions)\b/i },
@@ -725,6 +726,14 @@ export function buildAnalyticsSnapshot({
   const trendAlertCount = notifications.filter((n) => n.category === 'trend').length;
   const competitionAlertCount = notifications.filter((n) => n.category === 'competition').length;
 
+  const replicableTrends = buildReplicableTrends({
+    rawItems,
+    trendSources: Array.isArray(config.trendSources) && config.trendSources.length
+      ? config.trendSources
+      : DEFAULT_TREND_SOURCES,
+    nowMs
+  });
+
   return {
     generatedAt: new Date(nowMs).toISOString(),
     runMeta: {
@@ -756,6 +765,7 @@ export function buildAnalyticsSnapshot({
     formatPerformance,
     topHashtags,
     postingDays,
+    replicableTrends,
     alertRules: rules
   };
 }

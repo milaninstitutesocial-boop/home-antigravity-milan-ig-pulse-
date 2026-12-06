@@ -249,6 +249,75 @@ export const DEFAULT_COMPETITORS = [
   }
 ];
 
+export const DEFAULT_TREND_SOURCES = [
+  {
+    handle: 'behindthechair_com',
+    name: 'Behind The Chair',
+    category: 'cosmetology',
+    focus: 'Viral salon transformations, hair color formulas & stylist humor'
+  },
+  {
+    handle: 'modernsalon',
+    name: 'Modern Salon',
+    category: 'cosmetology',
+    focus: 'Trending haircuts, styling Reels & salon education'
+  },
+  {
+    handle: 'dermalogica',
+    name: 'Dermalogica',
+    category: 'esthetician',
+    focus: 'Pro skincare routines, facial demos & skin health education'
+  },
+  {
+    handle: 'skinscriptrx',
+    name: 'Skin Script',
+    category: 'esthetician',
+    focus: 'Esthetician facial treatments, peels & treatment-room techniques'
+  },
+  {
+    handle: 'barbershopconnect',
+    name: 'Barbershop Connect',
+    category: 'barbering',
+    focus: 'Crisp fades, lineup transitions & viral barber reels'
+  },
+  {
+    handle: 'wahlpro',
+    name: 'Wahl Pro',
+    category: 'barbering',
+    focus: 'Clipper techniques, barber tutorials & before/after cuts'
+  },
+  {
+    handle: 'andisclippers',
+    name: 'Andis Clippers',
+    category: 'barbering',
+    focus: 'Grooming trends, precision detailing & barber culture'
+  },
+  {
+    handle: 'creators',
+    name: 'Instagram Creators',
+    category: 'pop_culture',
+    focus: 'Official IG trending Reel formats, prompts & platform tips'
+  },
+  {
+    handle: 'latermedia',
+    name: 'Later Social',
+    category: 'pop_culture',
+    focus: 'Weekly trending Reels audio, meme templates & social hooks'
+  },
+  {
+    handle: 'allure',
+    name: 'Allure',
+    category: 'pop_culture',
+    focus: 'Pop-culture beauty moments, celebrity looks & viral products'
+  },
+  {
+    handle: 'popsugarbeauty',
+    name: 'POPSUGAR Beauty',
+    category: 'pop_culture',
+    focus: 'Viral beauty trends, pop-culture aesthetics & Gen-Z hooks'
+  }
+];
+
 export const DEFAULT_ALERT_RULES = {
   breakoutMultiplier: 2.0,
   minBreakoutInteractions: 10,
