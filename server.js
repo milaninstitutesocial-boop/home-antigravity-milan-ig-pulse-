@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_CAMPUSES,
   DEFAULT_COMPETITORS,
+  DEFAULT_TREND_SOURCES,
   DEFAULT_ALERT_RULES,
   EXCLUDED_HANDLES,
   MARKETS,
@@ -36,6 +37,7 @@ let state = {
   config: {
     campuses: DEFAULT_CAMPUSES,
     competitors: DEFAULT_COMPETITORS,
+    trendSources: DEFAULT_TREND_SOURCES,
     alertRules: { ...DEFAULT_ALERT_RULES }
   },
   rawItems: [],
@@ -129,6 +131,10 @@ async function hydrateOnStartup() {
       state.config = {
         campuses: cleanedCampuses,
         competitors: cleanedCompetitors,
+        trendSources:
+          Array.isArray(savedConfig.trendSources) && savedConfig.trendSources.length
+            ? savedConfig.trendSources
+            : DEFAULT_TREND_SOURCES,
         alertRules: { ...DEFAULT_ALERT_RULES, ...(savedConfig.alertRules || {}) }
       };
       if (hadExcluded) {
@@ -223,11 +229,19 @@ app.post('/api/sync', async (req, res) => {
     ? req.body.handles.map(normalizeHandle).filter(Boolean)
     : null;
 
+  const scope = String(req.body?.scope || 'all').toLowerCase();
+  const trendHandles = (state.config.trendSources || DEFAULT_TREND_SOURCES).map((t) => t.handle);
   const allHandles = [
     ...state.config.campuses.map((c) => c.handle),
-    ...state.config.competitors.map((c) => c.handle)
+    ...state.config.competitors.map((c) => c.handle),
+    ...trendHandles
   ];
-  const targetHandles = requestedHandles && requestedHandles.length ? requestedHandles : allHandles;
+  const targetHandles =
+    requestedHandles && requestedHandles.length
+      ? requestedHandles
+      : scope === 'trends'
+        ? trendHandles
+        : allHandles;
 
   state.syncInProgress = true;
   state.lastSyncError = null;
@@ -235,7 +249,7 @@ app.post('/api/sync', async (req, res) => {
   try {
     const result = await scrapeInstagramProfiles(targetHandles);
 
-    // Merge new raw items with existing ones (so single-competitor syncs preserve all campus data)
+    // Merge new raw items with existing ones (so single-competitor or trends-only syncs preserve campus data)
     const mergedMap = new Map();
     for (const item of state.rawItems) {
       const k = (item.username || '').toLowerCase();
@@ -255,7 +269,9 @@ app.post('/api/sync', async (req, res) => {
     };
 
     recomputeSnapshot();
-    appendHistoryPoint();
+    if (scope !== 'trends') {
+      appendHistoryPoint();
+    }
     state.apifyUsage = await getApifyUsage();
 
     await Promise.all([
@@ -266,6 +282,7 @@ app.post('/api/sync', async (req, res) => {
 
     res.json({
       ok: true,
+      scope,
       scrapedCount: result.items.length,
       usageUsd: result.usageUsd,
       snapshot: state.snapshot,
@@ -278,6 +295,77 @@ app.post('/api/sync', async (req, res) => {
   } finally {
     state.syncInProgress = false;
   }
+});
+
+app.post('/api/trend-sources', async (req, res) => {
+  try {
+    const handle = normalizeHandle(req.body?.handle);
+    if (!handle) {
+      return res.status(400).json({ error: 'Please provide a valid Instagram handle or profile URL.' });
+    }
+    const sources = state.config.trendSources || DEFAULT_TREND_SOURCES;
+    if (sources.some((s) => s.handle === handle)) {
+      return res.status(409).json({ error: `@${handle} is already in your trend sources.` });
+    }
+    const validCategories = new Set(['cosmetology', 'esthetician', 'barbering', 'pop_culture']);
+    const category = validCategories.has(req.body?.category) ? req.body.category : 'cosmetology';
+    const name = String(req.body?.name || `@${handle}`).trim().slice(0, 80);
+    const focus = String(req.body?.focus || '').trim().slice(0, 140);
+
+    const source = { handle, name, category, focus };
+    state.config.trendSources = [...sources, source];
+    await kvSet('config', state.config);
+
+    let scraped = false;
+    let warning = null;
+    if (req.body?.syncNow !== false && getApifyToken() && !state.syncInProgress) {
+      state.syncInProgress = true;
+      try {
+        const result = await scrapeInstagramProfiles([handle]);
+        const validItem = result.items.find((i) => !i.error && i.username);
+        if (validItem) {
+          const merged = new Map(state.rawItems.map((i) => [(i.username || '').toLowerCase(), i]));
+          merged.set(validItem.username.toLowerCase(), validItem);
+          state.rawItems = [...merged.values()];
+          await kvSet('raw_profiles', { items: state.rawItems, runMeta: state.runMeta });
+          scraped = true;
+        } else {
+          warning = `Added @${handle}, but Instagram returned no public posts (check spelling or privacy).`;
+        }
+        state.apifyUsage = await getApifyUsage();
+      } catch (err) {
+        warning = `Added @${handle}, but live fetch failed: ${err.message}`;
+      } finally {
+        state.syncInProgress = false;
+      }
+    }
+
+    recomputeSnapshot();
+    res.status(201).json({
+      ok: true,
+      source,
+      scraped,
+      warning,
+      snapshot: state.snapshot,
+      config: state.config,
+      apifyUsage: state.apifyUsage
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/trend-sources/:handle', async (req, res) => {
+  const handle = normalizeHandle(req.params.handle);
+  const sources = state.config.trendSources || DEFAULT_TREND_SOURCES;
+  const next = sources.filter((s) => s.handle !== handle);
+  if (next.length === sources.length) {
+    return res.status(404).json({ error: `Trend source @${handle} not found.` });
+  }
+  state.config.trendSources = next;
+  await kvSet('config', state.config);
+  recomputeSnapshot();
+  res.json({ ok: true, snapshot: state.snapshot, config: state.config });
 });
 
 app.post('/api/competitors', async (req, res) => {
