@@ -24,9 +24,9 @@
         </div>
 
         <div class="masthead-actions">
-          <div class="sync-meta" id="sync-meta">
+          <div class="sync-meta" id="sync-meta" title="Auto-syncs daily at 8:00 AM Central Time">
             <span class="status-dot" id="status-dot"></span>
-            <span id="last-synced-text">Loading feed…</span>
+            <span id="last-synced-text">Last synced: loading…</span>
           </div>
         </div>
       </div>
@@ -54,14 +54,22 @@
           </button>
         </nav>
 
-        <div class="region-filter" aria-label="Filter by state">
-          <span class="filter-label">Region:</span>
-          <button class="chip active" data-state="ALL">All</button>
-          <button class="chip" data-state="TX">TX</button>
-          <button class="chip" data-state="CA">CA</button>
-          <button class="chip" data-state="NV">NV</button>
-          <button class="chip" data-state="NM">NM</button>
-          <button class="chip" data-state="Brand">Main</button>
+        <div class="subbar-filters">
+          <div class="location-filter">
+            <label for="campus-global-filter" class="filter-label">Location:</label>
+            <select id="campus-global-filter" class="select-sm location-select" aria-label="Filter entire dashboard by campus location">
+              <option value="ALL">All Locations (19)</option>
+            </select>
+          </div>
+          <div class="region-filter" aria-label="Filter by state">
+            <span class="filter-label">State:</span>
+            <button class="chip active" data-state="ALL">All</button>
+            <button class="chip" data-state="TX">TX</button>
+            <button class="chip" data-state="CA">CA</button>
+            <button class="chip" data-state="NV">NV</button>
+            <button class="chip" data-state="NM">NM</button>
+            <button class="chip" data-state="Brand">Main</button>
+          </div>
         </div>
       </div>
     </div>

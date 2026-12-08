@@ -2,6 +2,7 @@ const state = {
   data: null,
   activeTab: 'overview',
   regionFilter: 'ALL',
+  campusFilter: 'ALL',
   alertFilter: 'all',
   leaderboardSort: 'er',
   dismissedAlerts: new Set(JSON.parse(localStorage.getItem('milan_dismissed_alerts') || '[]')),
@@ -85,6 +86,24 @@ function fmtDateShort(iso) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+function fmtCentralDateTime(iso) {
+  if (!iso) return 'Not yet synced';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Chicago',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short'
+    }).format(d);
+  } catch {
+    return d.toLocaleString();
+  }
+}
+
 function initials(name) {
   return (name || '?')
     .replace(/[^a-zA-Z0-9 ]/g, ' ')
@@ -121,6 +140,34 @@ function matchesRegion(item) {
   if (state.regionFilter === 'NM' && (item.market?.includes('Las Cruces') || item.state === 'NM')) return true;
   if (item.state === 'Multi' && ['TX', 'CA', 'NV'].includes(state.regionFilter)) return true;
   return false;
+}
+
+function matchesGlobalFilter(item, kind = 'generic') {
+  if (!item) return false;
+  if (state.campusFilter !== 'ALL') {
+    const target = state.campusFilter;
+    if (kind === 'campus' || kind === 'post') {
+      return item.handle === target;
+    }
+    if (kind === 'alert') {
+      if (item.handle === target) return true;
+      if (Array.isArray(item.impactedHandles) && item.impactedHandles.includes(target)) return true;
+      return false;
+    }
+    if (kind === 'competitor') {
+      return Array.isArray(item.pairedCampuses) && item.pairedCampuses.includes(target);
+    }
+    if (kind === 'matchup') {
+      return Array.isArray(item.milanCampuses) && item.milanCampuses.some((c) => c.handle === target);
+    }
+    return item.handle === target;
+  }
+  return matchesRegion(item);
+}
+
+function getSelectedCampusObj() {
+  if (state.campusFilter === 'ALL' || !state.data?.snapshot) return null;
+  return state.data.snapshot.campuses.find((c) => c.handle === state.campusFilter) || null;
 }
 
 function saveDismissed() {
@@ -194,6 +241,36 @@ function populateStaticSelects() {
   const { snapshot } = state.data || {};
   if (!snapshot) return;
 
+  // Populate global Location dropdown grouped cleanly by state
+  const globalSelect = document.getElementById('campus-global-filter');
+  if (globalSelect) {
+    const prevGlobal = state.campusFilter;
+    const stateOrder = [
+      { code: 'Brand', label: 'Corporate / Brand' },
+      { code: 'TX', label: 'Texas Campuses' },
+      { code: 'CA', label: 'California Campuses' },
+      { code: 'NV', label: 'Nevada Campuses' },
+      { code: 'NM', label: 'New Mexico Campuses' }
+    ];
+    let html = `<option value="ALL">All Locations (${snapshot.campuses.length})</option>`;
+    for (const grp of stateOrder) {
+      const list = snapshot.campuses
+        .filter((c) => c.state === grp.code)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      if (!list.length) continue;
+      html += `<optgroup label="${esc(grp.label)}">`;
+      html += list
+        .map((c) => `<option value="${esc(c.handle)}">${esc(c.name)}</option>`)
+        .join('');
+      html += `</optgroup>`;
+    }
+    globalSelect.innerHTML = html;
+    if ([...globalSelect.options].some((o) => o.value === prevGlobal)) {
+      globalSelect.value = prevGlobal;
+    }
+  }
+
+  // Populate Post Explorer campus dropdown
   const campusSelect = document.getElementById('post-campus-filter');
   const prevVal = campusSelect.value;
   campusSelect.innerHTML =
@@ -222,15 +299,29 @@ function renderHeaderAndKpis() {
   const { snapshot } = state.data;
   const dot = document.getElementById('status-dot');
   const syncText = document.getElementById('last-synced-text');
+  const syncMeta = document.getElementById('sync-meta');
 
   dot.className = 'status-dot';
-  syncText.textContent = snapshot.runMeta?.syncedAt
-    ? `Updated ${fmtRelative(snapshot.runMeta.syncedAt)}`
-    : 'Feed ready';
+  const syncedIso = snapshot.runMeta?.syncedAt;
+  syncText.textContent = syncedIso
+    ? `Last synced: ${fmtCentralDateTime(syncedIso)}`
+    : 'Last synced: pending';
+  if (syncMeta) {
+    syncMeta.title = syncedIso
+      ? `Synced ${fmtRelative(syncedIso)} · Auto-syncs daily at 8:00 AM Central Time`
+      : 'Auto-syncs daily at 8:00 AM Central Time';
+  }
 
-  const campuses = snapshot.campuses.filter(matchesRegion);
+  const globalSelect = document.getElementById('campus-global-filter');
+  if (globalSelect) {
+    globalSelect.value = state.campusFilter;
+    globalSelect.classList.toggle('filtered', state.campusFilter !== 'ALL');
+  }
+
+  const selectedCampus = getSelectedCampusObj();
+  const campuses = snapshot.campuses.filter((c) => matchesGlobalFilter(c, 'campus'));
   const notifications = snapshot.notifications.filter(
-    (n) => !state.dismissedAlerts.has(n.id) && matchesRegion(n)
+    (n) => !state.dismissedAlerts.has(n.id) && matchesGlobalFilter(n, 'alert')
   );
 
   const followers = campuses.reduce((s, c) => s + c.followers, 0);
@@ -246,16 +337,21 @@ function renderHeaderAndKpis() {
   const compAlerts = notifications.filter((n) => n.category === 'competition').length;
 
   document.getElementById('kpi-followers').textContent = followers.toLocaleString();
-  document.getElementById('kpi-followers-sub').textContent =
-    state.regionFilter === 'ALL'
+  document.getElementById('kpi-followers-sub').textContent = selectedCampus
+    ? `@${selectedCampus.handle} · ${selectedCampus.market}`
+    : state.regionFilter === 'ALL'
       ? `Across ${campuses.length} Milan accounts (${snapshot.kpis.campusOnlyFollowers.toLocaleString()} local campuses)`
       : `Across ${campuses.length} account${campuses.length === 1 ? '' : 's'} in ${state.regionFilter}`;
 
   document.getElementById('kpi-er').textContent = `${medianEr}%`;
-  document.getElementById('kpi-er-sub').textContent = `Median across ${erList.length} active accounts`;
+  document.getElementById('kpi-er-sub').textContent = selectedCampus
+    ? `${selectedCampus.avgInteractions} avg interactions / post`
+    : `Median across ${erList.length} active accounts`;
 
   document.getElementById('kpi-posts').textContent = `${posts7d} / ${posts30d}`;
-  document.getElementById('kpi-posts-sub').textContent = `${active7d} of ${campuses.length} posted in last 7 days`;
+  document.getElementById('kpi-posts-sub').textContent = selectedCampus
+    ? `Last post ${selectedCampus.daysSinceLastPost !== null ? `${Math.round(selectedCampus.daysSinceLastPost)}d ago` : 'N/A'} · ${selectedCampus.reelsSharePct}% Reels`
+    : `${active7d} of ${campuses.length} posted in last 7 days`;
 
   document.getElementById('kpi-alerts').textContent = String(notifications.length);
   document.getElementById('kpi-alerts-sub').textContent = `${trendAlerts} trend · ${compAlerts} local competition`;
@@ -313,7 +409,7 @@ function renderOverview() {
   const { snapshot } = state.data;
 
   let alerts = snapshot.notifications.filter(
-    (n) => !state.dismissedAlerts.has(n.id) && matchesRegion(n)
+    (n) => !state.dismissedAlerts.has(n.id) && matchesGlobalFilter(n, 'alert')
   );
   if (state.alertFilter === 'trend') alerts = alerts.filter((a) => a.category === 'trend');
   else if (state.alertFilter === 'competition') alerts = alerts.filter((a) => a.category === 'competition');
@@ -325,9 +421,9 @@ function renderOverview() {
   const feedEl = document.getElementById('overview-alert-feed');
   feedEl.innerHTML = alerts.length
     ? alerts.map(renderAlertCard).join('')
-    : `<div class="empty-state">No alerts match this filter right now.</div>`;
+    : `<div class="empty-state">No alerts match this location/filter right now.</div>`;
 
-  const campuses = snapshot.campuses.filter(matchesRegion).slice();
+  const campuses = snapshot.campuses.filter((c) => matchesGlobalFilter(c, 'campus')).slice();
   if (state.leaderboardSort === 'er') {
     campuses.sort((a, b) => b.engagementRate - a.engagementRate || b.followers - a.followers);
   } else if (state.leaderboardSort === 'followers') {
@@ -370,8 +466,10 @@ function renderOverview() {
     })
     .join('');
 
-  const topPosts = snapshot.recentCampusPosts
-    .filter((p) => matchesRegion(p) && !p.likesHidden)
+  const selectedForTop = getSelectedCampusObj();
+  const topPostsPool = selectedForTop ? selectedForTop.posts || [] : snapshot.recentCampusPosts;
+  const topPosts = topPostsPool
+    .filter((p) => matchesGlobalFilter(p, 'post') && !p.likesHidden)
     .slice()
     .sort((a, b) => b.interactions - a.interactions)
     .slice(0, 6);
@@ -379,7 +477,7 @@ function renderOverview() {
   const topPostsEl = document.getElementById('overview-top-posts');
   topPostsEl.innerHTML = topPosts.length
     ? topPosts.map(renderPostCard).join('')
-    : `<div class="empty-state">No recent posts with visible metrics for this region.</div>`;
+    : `<div class="empty-state">No recent posts with visible metrics for this selection.</div>`;
 }
 
 function renderPostCard(p) {
@@ -416,11 +514,97 @@ function renderPostCard(p) {
   `;
 }
 
+function computeFilteredPostInsights(posts, fallbackSnapshot) {
+  if (state.campusFilter === 'ALL' && state.regionFilter === 'ALL') {
+    return {
+      formatPerformance: fallbackSnapshot.formatPerformance,
+      postingDays: fallbackSnapshot.postingDays,
+      topHashtags: fallbackSnapshot.topHashtags
+    };
+  }
+
+  const fmtMap = {
+    'Reel / Video': { format: 'Reel / Video', count: 0, total: 0, vis: 0 },
+    Carousel: { format: 'Carousel', count: 0, total: 0, vis: 0 },
+    Photo: { format: 'Photo', count: 0, total: 0, vis: 0 }
+  };
+  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => ({
+    day,
+    posts: 0,
+    total: 0,
+    vis: 0
+  }));
+  const tagMap = new Map();
+
+  for (const p of posts) {
+    const fb = fmtMap[p.format] || fmtMap.Photo;
+    fb.count += 1;
+    if (!p.likesHidden) {
+      fb.vis += 1;
+      fb.total += p.interactions;
+    }
+    if (p.timestamp) {
+      const idx = new Date(p.timestamp).getUTCDay();
+      if (days[idx]) {
+        days[idx].posts += 1;
+        if (!p.likesHidden) {
+          days[idx].vis += 1;
+          days[idx].total += p.interactions;
+        }
+      }
+    }
+    for (const rawTag of p.hashtags || []) {
+      const tag = String(rawTag).toLowerCase();
+      if (!tagMap.has(tag)) tagMap.set(tag, { tag, count: 0, total: 0, vis: 0, campuses: new Set() });
+      const entry = tagMap.get(tag);
+      entry.count += 1;
+      entry.campuses.add(p.handle);
+      if (!p.likesHidden) {
+        entry.vis += 1;
+        entry.total += p.interactions;
+      }
+    }
+  }
+
+  const minTagCount = state.campusFilter !== 'ALL' ? 1 : 2;
+  return {
+    formatPerformance: Object.values(fmtMap).map((b) => ({
+      format: b.format,
+      count: b.count,
+      sharePct: posts.length ? Math.round((b.count / posts.length) * 100) : 0,
+      avgInteractions: b.vis ? Math.round((b.total / b.vis) * 10) / 10 : 0
+    })),
+    postingDays: days.map((d) => ({
+      day: d.day,
+      posts: d.posts,
+      avgInteractions: d.vis ? Math.round((d.total / d.vis) * 10) / 10 : 0
+    })),
+    topHashtags: [...tagMap.values()]
+      .filter((h) => h.count >= minTagCount)
+      .map((h) => ({
+        tag: `#${h.tag}`,
+        count: h.count,
+        campusCount: h.campuses.size,
+        avgInteractions: h.vis ? Math.round((h.total / h.vis) * 10) / 10 : 0
+      }))
+      .sort((a, b) => b.avgInteractions - a.avgInteractions || b.count - a.count)
+      .slice(0, 14)
+  };
+}
+
 function renderPostsTab() {
   const { snapshot } = state.data;
+  const selectedCampus = getSelectedCampusObj();
+  const scopedPosts = selectedCampus
+    ? selectedCampus.posts || []
+    : snapshot.campuses
+        .filter((c) => matchesGlobalFilter(c, 'campus'))
+        .flatMap((c) => c.posts || [])
+        .sort((a, b) => (Date.parse(b.timestamp || 0) || 0) - (Date.parse(a.timestamp || 0) || 0));
+  const insights = computeFilteredPostInsights(scopedPosts, snapshot);
 
-  const maxFmt = Math.max(1, ...snapshot.formatPerformance.map((f) => f.avgInteractions));
-  document.getElementById('format-bars').innerHTML = snapshot.formatPerformance
+  const maxFmt = Math.max(1, ...insights.formatPerformance.map((f) => f.avgInteractions));
+  document.getElementById('format-bars').innerHTML = insights.formatPerformance
     .map(
       (f) => `
       <div>
@@ -429,15 +613,15 @@ function renderPostsTab() {
           <span class="mono">${f.avgInteractions} avg eng</span>
         </div>
         <div class="bar-track">
-          <div class="bar-fill" style="width:${Math.max(4, Math.round((f.avgInteractions / maxFmt) * 100))}%"></div>
+          <div class="bar-fill" style="width:${f.count ? Math.max(4, Math.round((f.avgInteractions / maxFmt) * 100)) : 0}%"></div>
         </div>
       </div>
     `
     )
     .join('');
 
-  const maxDow = Math.max(1, ...snapshot.postingDays.map((d) => d.avgInteractions));
-  document.getElementById('dow-chart').innerHTML = snapshot.postingDays
+  const maxDow = Math.max(1, ...insights.postingDays.map((d) => d.avgInteractions));
+  document.getElementById('dow-chart').innerHTML = insights.postingDays
     .map((d) => {
       const pct = Math.round((d.avgInteractions / maxDow) * 100);
       const isPeak = d.avgInteractions === maxDow && maxDow > 0;
@@ -445,7 +629,7 @@ function renderPostsTab() {
         <div class="dow-col" title="${d.posts} posts · ${d.avgInteractions} avg interactions">
           <div class="dow-val">${d.avgInteractions}</div>
           <div class="dow-bar-wrap">
-            <div class="dow-bar ${isPeak ? 'peak' : ''}" style="height:${Math.max(6, pct)}%"></div>
+            <div class="dow-bar ${isPeak ? 'peak' : ''}" style="height:${d.posts ? Math.max(6, pct) : 4}%"></div>
           </div>
           <div class="dow-label">${esc(d.day)}</div>
         </div>
@@ -453,24 +637,23 @@ function renderPostsTab() {
     })
     .join('');
 
-  document.getElementById('hashtag-cloud').innerHTML = snapshot.topHashtags.length
-    ? snapshot.topHashtags
+  document.getElementById('hashtag-cloud').innerHTML = insights.topHashtags.length
+    ? insights.topHashtags
         .map(
           (h) => `
-        <div class="hashtag-pill" title="Used ${h.count} times across ${h.campusCount} campuses">
+        <div class="hashtag-pill" title="Used ${h.count} time${h.count === 1 ? '' : 's'}">
           ${esc(h.tag)} <span>${h.avgInteractions} avg</span>
         </div>
       `
         )
         .join('')
-    : `<div class="empty-state">Not enough recurring hashtags yet.</div>`;
+    : `<div class="empty-state">No recurring hashtags for this selection yet.</div>`;
 
   renderReplicableTrends();
 
   const q = state.postSearch.trim().toLowerCase();
-  let posts = snapshot.recentCampusPosts.filter((p) => {
-    if (!matchesRegion(p)) return false;
-    if (state.postCampus !== 'ALL' && p.handle !== state.postCampus) return false;
+  let posts = scopedPosts.filter((p) => {
+    if (state.campusFilter === 'ALL' && state.postCampus !== 'ALL' && p.handle !== state.postCampus) return false;
     if (state.postFormat !== 'ALL' && p.format !== state.postFormat) return false;
     if (q) {
       const hay = `${p.caption} ${p.accountName} ${p.handle} ${p.hashtags.join(' ')}`.toLowerCase();
@@ -655,14 +838,14 @@ function renderCompetitionTab() {
   const { snapshot } = state.data;
 
   const compAlerts = snapshot.notifications.filter(
-    (n) => n.category === 'competition' && !state.dismissedAlerts.has(n.id) && matchesRegion(n)
+    (n) => n.category === 'competition' && !state.dismissedAlerts.has(n.id) && matchesGlobalFilter(n, 'alert')
   );
   const compFeed = document.getElementById('competition-alert-feed');
   compFeed.innerHTML = compAlerts.length
     ? compAlerts.map(renderAlertCard).join('')
-    : `<div class="empty-state">No local competition alerts for this region right now.</div>`;
+    : `<div class="empty-state">No local competition alerts for this selection right now.</div>`;
 
-  const matchups = snapshot.marketMatchups.filter(matchesRegion);
+  const matchups = snapshot.marketMatchups.filter((m) => matchesGlobalFilter(m, 'matchup'));
   const grid = document.getElementById('market-matchups-grid');
   grid.innerHTML = matchups.length
     ? matchups
@@ -711,9 +894,9 @@ function renderCompetitionTab() {
       `
         )
         .join('')
-    : `<div class="empty-state">No market matchups in this region filter yet.</div>`;
+    : `<div class="empty-state">No tracked local market matchups for this location yet.</div>`;
 
-  const comps = snapshot.competitors.filter(matchesRegion);
+  const comps = snapshot.competitors.filter((c) => matchesGlobalFilter(c, 'competitor'));
   const tbody = document.getElementById('competitors-table-body');
   tbody.innerHTML = comps.length
     ? comps
@@ -740,7 +923,7 @@ function renderCompetitionTab() {
       `
         )
         .join('')
-    : `<tr><td colspan="8" class="empty-state">No competitors tracked for this region.</td></tr>`;
+    : `<tr><td colspan="8" class="empty-state">No competitors paired with this location yet.</td></tr>`;
 }
 
 function renderCampusesTab() {
@@ -748,7 +931,7 @@ function renderCampusesTab() {
   const q = state.campusSearch.trim().toLowerCase();
 
   const campuses = snapshot.campuses.filter((c) => {
-    if (!matchesRegion(c)) return false;
+    if (!matchesGlobalFilter(c, 'campus')) return false;
     if (state.campusHealth !== 'ALL' && c.healthStatus !== state.campusHealth) return false;
     if (q) {
       const hay = `${c.name} ${c.handle} ${c.market} ${c.state}`.toLowerCase();
@@ -800,6 +983,14 @@ function renderSettingsTab() {
       <strong class="mono">Read-Only (HTTPS Protected)</strong>
     </div>
     <div class="usage-row">
+      <span>Auto-Sync Schedule</span>
+      <strong class="mono">Daily at 8:00 AM Central (CT)</strong>
+    </div>
+    <div class="usage-row">
+      <span>Last Synced</span>
+      <strong class="mono">${snapshot.runMeta?.syncedAt ? fmtCentralDateTime(snapshot.runMeta.syncedAt) : '—'}</strong>
+    </div>
+    <div class="usage-row">
       <span>Milan Institute Accounts</span>
       <strong class="mono">${snapshot.campuses.length} active</strong>
     </div>
@@ -810,10 +1001,6 @@ function renderSettingsTab() {
     <div class="usage-row">
       <span>Instagram Trend Sources</span>
       <strong class="mono">${trendSourcesCount} creators</strong>
-    </div>
-    <div class="usage-row">
-      <span>Last Data Update</span>
-      <strong class="mono">${snapshot.runMeta?.syncedAt ? fmtDateShort(snapshot.runMeta.syncedAt) + ' · ' + fmtRelative(snapshot.runMeta.syncedAt) : '—'}</strong>
     </div>
     <div class="usage-row">
       <span>Saved History Snapshots</span>
@@ -940,6 +1127,10 @@ document.addEventListener('click', async (e) => {
   const regionChip = e.target.closest('.region-filter .chip');
   if (regionChip) {
     state.regionFilter = regionChip.dataset.state;
+    state.campusFilter = 'ALL';
+    state.postCampus = 'ALL';
+    const postSelect = document.getElementById('post-campus-filter');
+    if (postSelect) postSelect.value = 'ALL';
     document.querySelectorAll('.region-filter .chip').forEach((c) => {
       c.classList.toggle('active', c.dataset.state === state.regionFilter);
     });
@@ -1036,6 +1227,29 @@ document.addEventListener('click', async (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeDrawer();
+});
+
+document.getElementById('campus-global-filter')?.addEventListener('change', (e) => {
+  state.campusFilter = e.target.value;
+  const selected = getSelectedCampusObj();
+  if (selected) {
+    state.regionFilter = 'ALL';
+    state.postCampus = selected.handle;
+    const postSelect = document.getElementById('post-campus-filter');
+    if (postSelect) postSelect.value = selected.handle;
+    document.querySelectorAll('.region-filter .chip').forEach((c) => {
+      c.classList.toggle('active', c.dataset.state === selected.state);
+    });
+  } else {
+    state.regionFilter = 'ALL';
+    state.postCampus = 'ALL';
+    const postSelect = document.getElementById('post-campus-filter');
+    if (postSelect) postSelect.value = 'ALL';
+    document.querySelectorAll('.region-filter .chip').forEach((c) => {
+      c.classList.toggle('active', c.dataset.state === 'ALL');
+    });
+  }
+  renderAll();
 });
 
 document.getElementById('leaderboard-sort').addEventListener('change', (e) => {
