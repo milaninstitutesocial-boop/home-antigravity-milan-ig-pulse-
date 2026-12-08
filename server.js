@@ -139,6 +139,33 @@ function recomputeSnapshot() {
   });
 }
 
+function appendDailyHistoryPoint() {
+  if (!state.snapshot) return false;
+  const followersByHandle = {};
+  for (const c of state.snapshot.campuses) followersByHandle[c.handle] = c.followers;
+  for (const c of state.snapshot.competitors) followersByHandle[c.handle] = c.followers;
+
+  const at = state.runMeta?.finishedAt || new Date().toISOString();
+  const point = {
+    at,
+    totalFollowers: state.snapshot.kpis.totalFollowers,
+    avgEngagementRate: state.snapshot.kpis.avgEngagementRate,
+    postsLast7d: state.snapshot.kpis.totalPostsLast7d,
+    followersByHandle
+  };
+
+  const last = state.history[state.history.length - 1];
+  if (last && Math.abs(Date.parse(at) - Date.parse(last.at)) < 6 * 60 * 60 * 1000) {
+    state.history[state.history.length - 1] = point;
+  } else {
+    state.history.push(point);
+    if (state.history.length > 60) {
+      state.history = state.history.slice(-60);
+    }
+  }
+  return true;
+}
+
 async function hydrateFromStore() {
   try {
     const [savedConfig, savedRaw, savedHistory] = await Promise.all([
@@ -177,19 +204,41 @@ async function hydrateFromStore() {
     if (savedRaw && Array.isArray(savedRaw.items) && savedRaw.items.length) {
       state.rawItems = savedRaw.items;
       state.runMeta = { finishedAt: savedRaw.runMeta?.finishedAt || null };
-    } else if (getApifyToken()) {
-      const latest = await fetchLatestCompletedDataset();
-      if (latest && latest.items.length) {
-        state.rawItems = latest.items;
-        state.runMeta = { finishedAt: latest.finishedAt };
-        await kvSet('raw_profiles', {
-          items: state.rawItems,
-          runMeta: { finishedAt: latest.finishedAt }
-        });
-      }
     }
 
-    recomputeSnapshot();
+    // Read-only check for a newer completed scheduled run (daily 8:00 AM CT) — $0 extra scrape cost
+    if (getApifyToken()) {
+      const latest = await fetchLatestCompletedDataset();
+      const latestTs = latest?.finishedAt ? Date.parse(latest.finishedAt) : 0;
+      const currentTs = state.runMeta?.finishedAt ? Date.parse(state.runMeta.finishedAt) : 0;
+      if (latest && latest.items.length && (!state.rawItems.length || latestTs > currentTs + 60_000)) {
+        const merged = new Map();
+        for (const item of state.rawItems) {
+          const k = (item.username || '').toLowerCase();
+          if (k) merged.set(k, item);
+        }
+        for (const item of latest.items) {
+          const k = (item.username || '').toLowerCase();
+          if (k && !item.error) merged.set(k, item);
+        }
+        state.rawItems = [...merged.values()];
+        state.runMeta = { finishedAt: latest.finishedAt };
+        recomputeSnapshot();
+        appendDailyHistoryPoint();
+        await Promise.all([
+          kvSet('raw_profiles', {
+            items: state.rawItems,
+            runMeta: { finishedAt: latest.finishedAt }
+          }),
+          kvSet('history', state.history)
+        ]);
+      } else {
+        recomputeSnapshot();
+      }
+    } else {
+      recomputeSnapshot();
+    }
+
     state.lastHydratedAt = Date.now();
     state.ready = true;
     console.log(
@@ -212,7 +261,7 @@ app.get('/api/health', rateLimitApi, (_req, res) => {
 });
 
 app.get('/api/dashboard', rateLimitApi, async (_req, res) => {
-  const STALE_MS = 30 * 60 * 1000;
+  const STALE_MS = 15 * 60 * 1000;
   if (!state.ready || Date.now() - state.lastHydratedAt > STALE_MS) {
     await hydrateFromStore();
   }
