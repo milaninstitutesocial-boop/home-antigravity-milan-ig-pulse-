@@ -505,6 +505,7 @@ export function buildAnalyticsSnapshot({
       accountName: warningStale.map((c) => c.name).join(', '),
       market: warningStale[0].market,
       state: warningStale[0].state,
+      impactedHandles: warningStale.map((c) => c.handle),
       postUrl: warningStale[0].url,
       timestamp: new Date(nowMs).toISOString(),
       metricBadge: `${warningStale.length} campuses`
@@ -528,6 +529,7 @@ export function buildAnalyticsSnapshot({
       accountName: c.name,
       market: c.market,
       state: c.state,
+      impactedHandles: [c.handle],
       postUrl: c.url,
       timestamp: new Date(nowMs).toISOString(),
       metricBadge: `+${c.followerDelta} followers`
@@ -552,9 +554,8 @@ export function buildAnalyticsSnapshot({
 
   for (const p of rivalViralPosts) {
     const comp = competitors.find((c) => c.handle === p.handle);
-    const impactedNames = (comp?.pairedCampuses || [])
-      .map((h) => campusByHandle.get(h)?.name)
-      .filter(Boolean);
+    const pairedHandles = (comp?.pairedCampuses || []).filter((h) => campusByHandle.has(h));
+    const impactedNames = pairedHandles.map((h) => campusByHandle.get(h)?.name).filter(Boolean);
 
     notifications.push({
       id: `comp-viral-${p.id}`,
@@ -568,6 +569,7 @@ export function buildAnalyticsSnapshot({
       market: p.market,
       state: p.state,
       impactedCampuses: impactedNames,
+      impactedHandles: pairedHandles,
       postUrl: p.url,
       postThumbnail: p.displayUrl,
       timestamp: p.timestamp,
@@ -587,9 +589,8 @@ export function buildAnalyticsSnapshot({
 
   for (const p of rivalPromoPosts) {
     const comp = competitors.find((c) => c.handle === p.handle);
-    const impactedNames = (comp?.pairedCampuses || [])
-      .map((h) => campusByHandle.get(h)?.name)
-      .filter(Boolean);
+    const pairedHandles = (comp?.pairedCampuses || []).filter((h) => campusByHandle.has(h));
+    const impactedNames = pairedHandles.map((h) => campusByHandle.get(h)?.name).filter(Boolean);
 
     notifications.push({
       id: `comp-promo-${p.id}`,
@@ -603,6 +604,7 @@ export function buildAnalyticsSnapshot({
       market: p.market,
       state: p.state,
       impactedCampuses: impactedNames,
+      impactedHandles: pairedHandles,
       promoTags: p.promoSignals,
       postUrl: p.url,
       postThumbnail: p.displayUrl,
@@ -633,6 +635,7 @@ export function buildAnalyticsSnapshot({
         market: comp.market,
         state: comp.state,
         impactedCampuses: paired.map((c) => c.name),
+        impactedHandles: paired.map((c) => c.handle),
         postUrl: comp.url,
         timestamp: comp.lastPostAt || new Date(nowMs).toISOString(),
         metricBadge: `${comp.postsLast30d} posts/30d`
