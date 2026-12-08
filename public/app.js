@@ -13,8 +13,7 @@ const state = {
   campusHealth: 'ALL',
   trendCategory: 'all',
   trendsExpanded: false,
-  trendSourcesOpen: false,
-  trendsSyncing: false
+  trendSourcesOpen: false
 };
 
 function esc(str) {
@@ -26,9 +25,35 @@ function esc(str) {
     .replace(/'/g, '&#39;');
 }
 
+function safeHttpsUrl(rawUrl, allowedHosts) {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed || !trimmed.toLowerCase().startsWith('https://')) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return '';
+    if (parsed.port && parsed.port !== '443') return '';
+    const host = parsed.hostname.toLowerCase();
+    if (Array.isArray(allowedHosts) && allowedHosts.length) {
+      const ok = allowedHosts.some((rule) =>
+        rule.startsWith('.') ? host.endsWith(rule) : host === rule
+      );
+      if (!ok) return '';
+    }
+    return parsed.href;
+  } catch {
+    return '';
+  }
+}
+
+function safeInstagramUrl(url) {
+  return safeHttpsUrl(url, ['instagram.com', 'www.instagram.com']);
+}
+
 function imgProxy(url) {
-  if (!url) return '';
-  return `/api/img?url=${encodeURIComponent(url)}`;
+  const safe = safeHttpsUrl(url, ['cdninstagram.com', '.cdninstagram.com', '.fbcdn.net']);
+  if (!safe) return '';
+  return `/api/img?url=${encodeURIComponent(safe)}`;
 }
 
 function fmtNum(n) {
@@ -71,8 +96,9 @@ function initials(name) {
 }
 
 function renderAvatar(account) {
-  if (account.profilePicUrl) {
-    return `<img class="avatar" src="${esc(imgProxy(account.profilePicUrl))}" alt="${esc(account.name)}" loading="lazy" onerror="this.outerHTML='<div class=\\'avatar-fallback\\'>${esc(initials(account.name))}</div>'" />`;
+  const src = imgProxy(account.profilePicUrl);
+  if (src) {
+    return `<img class="avatar" src="${esc(src)}" alt="${esc(account.name)}" loading="lazy" data-fallback-kind="avatar" data-fallback-label="${esc(initials(account.name))}" />`;
   }
   return `<div class="avatar-fallback">${esc(initials(account.name))}</div>`;
 }
@@ -82,7 +108,7 @@ function showToast(msg, kind = 'success') {
   el.textContent = msg;
   el.className = `toast ${kind}`;
   clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => el.classList.add('hidden'), 6500);
+  showToast._timer = setTimeout(() => el.classList.add('hidden'), 5000);
 }
 
 function matchesRegion(item) {
@@ -118,6 +144,40 @@ function severityMeta(sev) {
   }
 }
 
+// CSP-safe delegated image error handler (zero inline onerror attributes!)
+document.addEventListener(
+  'error',
+  (e) => {
+    const img = e.target;
+    if (!img || img.tagName !== 'IMG') return;
+    const kind = img.dataset.fallbackKind;
+    if (!kind) return;
+
+    if (kind === 'hide') {
+      img.style.display = 'none';
+      return;
+    }
+
+    const fallback = document.createElement('div');
+    if (kind === 'avatar') {
+      fallback.className = 'avatar-fallback';
+      fallback.textContent = img.dataset.fallbackLabel || 'M';
+    } else if (kind === 'post-card') {
+      fallback.className = 'post-media-fallback';
+      const handleEl = document.createElement('strong');
+      handleEl.textContent = `@${img.dataset.fallbackHandle || 'milaninstitute'}`;
+      const subEl = document.createElement('span');
+      subEl.textContent = img.dataset.fallbackSub || 'Open on Instagram ↗';
+      fallback.append(handleEl, subEl);
+    } else if (kind === 'table-thumb') {
+      fallback.className = 'cell-post-thumb-fallback';
+      fallback.textContent = img.dataset.fallbackLabel || 'IMG';
+    }
+    img.replaceWith(fallback);
+  },
+  true
+);
+
 async function loadDashboard() {
   try {
     const res = await fetch('/api/dashboard');
@@ -126,12 +186,12 @@ async function loadDashboard() {
     populateStaticSelects();
     renderAll();
   } catch (err) {
-    showToast(`Could not load dashboard data: ${err.message}`, 'error');
+    showToast(`Could not load watchboard data: ${err.message}`, 'error');
   }
 }
 
 function populateStaticSelects() {
-  const { snapshot, markets } = state.data || {};
+  const { snapshot } = state.data || {};
   if (!snapshot) return;
 
   const campusSelect = document.getElementById('post-campus-filter');
@@ -146,24 +206,6 @@ function populateStaticSelects() {
   if ([...campusSelect.options].some((o) => o.value === prevVal)) {
     campusSelect.value = prevVal;
   }
-
-  const marketSelect = document.getElementById('comp-market');
-  if (marketSelect && !marketSelect.options.length && Array.isArray(markets)) {
-    marketSelect.innerHTML = markets
-      .map((m) => `<option value="${esc(m)}">${esc(m)}</option>`)
-      .join('');
-  }
-
-  // Hydrate alert rules inputs
-  const rules = snapshot.alertRules;
-  if (rules) {
-    document.getElementById('rule-breakout').value = rules.breakoutMultiplier;
-    document.getElementById('rule-min-eng').value = rules.minBreakoutInteractions;
-    document.getElementById('rule-stale-warn').value = rules.staleDaysWarning;
-    document.getElementById('rule-stale-urgent').value = rules.staleDaysUrgent;
-    document.getElementById('rule-promo-days').value = rules.competitorPromoWindowDays;
-    document.getElementById('rule-cadence-ratio').value = rules.competitorCadenceGapRatio;
-  }
 }
 
 function renderAll() {
@@ -177,29 +219,14 @@ function renderAll() {
 }
 
 function renderHeaderAndKpis() {
-  const { snapshot, syncInProgress, lastSyncError } = state.data;
+  const { snapshot } = state.data;
   const dot = document.getElementById('status-dot');
   const syncText = document.getElementById('last-synced-text');
-  const syncBtn = document.getElementById('sync-now-btn');
 
-  if (syncInProgress) {
-    dot.className = 'status-dot syncing';
-    syncText.textContent = 'Syncing live data from Apify…';
-    syncBtn.classList.add('loading');
-    syncBtn.disabled = true;
-  } else if (lastSyncError) {
-    dot.className = 'status-dot error';
-    syncText.textContent = `Last sync failed · cached ${fmtRelative(snapshot.runMeta?.syncedAt)}`;
-    syncBtn.classList.remove('loading');
-    syncBtn.disabled = false;
-  } else {
-    dot.className = 'status-dot';
-    syncText.textContent = snapshot.runMeta?.syncedAt
-      ? `Synced ${fmtRelative(snapshot.runMeta.syncedAt)}`
-      : 'Not synced yet';
-    syncBtn.classList.remove('loading');
-    syncBtn.disabled = false;
-  }
+  dot.className = 'status-dot';
+  syncText.textContent = snapshot.runMeta?.syncedAt
+    ? `Updated ${fmtRelative(snapshot.runMeta.syncedAt)}`
+    : 'Feed ready';
 
   const campuses = snapshot.campuses.filter(matchesRegion);
   const notifications = snapshot.notifications.filter(
@@ -244,14 +271,17 @@ function renderAlertCard(alert) {
       ? `<span class="pill pill-comp">Local Competition</span>`
       : `<span class="pill pill-trend">Campus Trend</span>`;
 
-  const mediaHtml = alert.postThumbnail
-    ? `<img class="alert-thumb" src="${esc(imgProxy(alert.postThumbnail))}" alt="" loading="lazy" onerror="this.style.display='none'" />`
+  const thumbSrc = imgProxy(alert.postThumbnail);
+  const mediaHtml = thumbSrc
+    ? `<img class="alert-thumb" src="${esc(thumbSrc)}" alt="" loading="lazy" data-fallback-kind="hide" />`
     : `<div class="alert-icon-badge ${sev.cls}">${sev.icon}</div>`;
 
   const impactedHtml =
     Array.isArray(alert.impactedCampuses) && alert.impactedCampuses.length
       ? `<span>Impacts: <strong>${esc(alert.impactedCampuses.join(', '))}</strong></span>`
       : '';
+
+  const safeHref = safeInstagramUrl(alert.postUrl);
 
   return `
     <article class="alert-item" data-alert-id="${esc(alert.id)}">
@@ -272,7 +302,7 @@ function renderAlertCard(alert) {
         </div>
       </div>
       <div class="alert-actions">
-        ${alert.postUrl ? `<a class="btn btn-secondary" href="${esc(alert.postUrl)}" target="_blank" rel="noopener">View IG ↗</a>` : ''}
+        ${safeHref ? `<a class="btn btn-secondary" href="${esc(safeHref)}" target="_blank" rel="noopener noreferrer">View IG ↗</a>` : ''}
         <button type="button" class="link-btn" data-dismiss-alert="${esc(alert.id)}">Dismiss</button>
       </div>
     </article>
@@ -282,7 +312,6 @@ function renderAlertCard(alert) {
 function renderOverview() {
   const { snapshot } = state.data;
 
-  // Notifications
   let alerts = snapshot.notifications.filter(
     (n) => !state.dismissedAlerts.has(n.id) && matchesRegion(n)
   );
@@ -298,7 +327,6 @@ function renderOverview() {
     ? alerts.map(renderAlertCard).join('')
     : `<div class="empty-state">No alerts match this filter right now.</div>`;
 
-  // Leaderboard
   const campuses = snapshot.campuses.filter(matchesRegion).slice();
   if (state.leaderboardSort === 'er') {
     campuses.sort((a, b) => b.engagementRate - a.engagementRate || b.followers - a.followers);
@@ -342,7 +370,6 @@ function renderOverview() {
     })
     .join('');
 
-  // Top Performing Posts Gallery
   const topPosts = snapshot.recentCampusPosts
     .filter((p) => matchesRegion(p) && !p.likesHidden)
     .slice()
@@ -360,13 +387,15 @@ function renderPostCard(p) {
     p.vsAccountAvg && p.vsAccountAvg >= 1.5
       ? `<span class="post-mult-tag">${p.vsAccountAvg}× avg</span>`
       : '';
+  const safeHref = safeInstagramUrl(p.url) || '#';
+  const imgSrc = imgProxy(p.displayUrl);
   const fallbackHtml = `<div class="post-media-fallback"><strong>@${esc(p.handle)}</strong><span>Open on Instagram ↗</span></div>`;
   return `
     <article class="post-card">
-      <a href="${esc(p.url)}" target="_blank" rel="noopener" class="post-card-media">
+      <a href="${esc(safeHref)}" target="_blank" rel="noopener noreferrer" class="post-card-media">
         ${
-          p.displayUrl
-            ? `<img src="${esc(imgProxy(p.displayUrl))}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'post-media-fallback\\'><strong>@${esc(p.handle)}</strong><span>Open on Instagram ↗</span></div>'" />`
+          imgSrc
+            ? `<img src="${esc(imgSrc)}" alt="" loading="lazy" data-fallback-kind="post-card" data-fallback-handle="${esc(p.handle)}" data-fallback-sub="Open on Instagram ↗" />`
             : fallbackHtml
         }
         <span class="post-format-tag">${esc(p.format)}</span>
@@ -380,7 +409,7 @@ function renderPostCard(p) {
         <p class="post-card-caption">${esc(p.caption || '(No caption)')}</p>
         <div class="post-card-stats">
           <span>${p.likesHidden ? 'Likes hidden' : `${fmtNum(p.likes)} likes`} · ${fmtNum(p.comments)} cmts</span>
-          <a href="${esc(p.url)}" target="_blank" rel="noopener">IG ↗</a>
+          <a href="${esc(safeHref)}" target="_blank" rel="noopener noreferrer">IG ↗</a>
         </div>
       </div>
     </article>
@@ -390,7 +419,6 @@ function renderPostCard(p) {
 function renderPostsTab() {
   const { snapshot } = state.data;
 
-  // Format effectiveness bars
   const maxFmt = Math.max(1, ...snapshot.formatPerformance.map((f) => f.avgInteractions));
   document.getElementById('format-bars').innerHTML = snapshot.formatPerformance
     .map(
@@ -408,7 +436,6 @@ function renderPostsTab() {
     )
     .join('');
 
-  // Day of week chart
   const maxDow = Math.max(1, ...snapshot.postingDays.map((d) => d.avgInteractions));
   document.getElementById('dow-chart').innerHTML = snapshot.postingDays
     .map((d) => {
@@ -426,7 +453,6 @@ function renderPostsTab() {
     })
     .join('');
 
-  // Hashtags
   document.getElementById('hashtag-cloud').innerHTML = snapshot.topHashtags.length
     ? snapshot.topHashtags
         .map(
@@ -441,7 +467,6 @@ function renderPostsTab() {
 
   renderReplicableTrends();
 
-  // Post Explorer table
   const q = state.postSearch.trim().toLowerCase();
   let posts = snapshot.recentCampusPosts.filter((p) => {
     if (!matchesRegion(p)) return false;
@@ -470,15 +495,18 @@ function renderPostsTab() {
   tbody.innerHTML = posts.length
     ? posts
         .slice(0, 80)
-        .map(
-          (p) => `
+        .map((p) => {
+          const thumbSrc = imgProxy(p.displayUrl);
+          const safeHref = safeInstagramUrl(p.url) || '#';
+          const shortType = p.type === 'Video' ? 'REEL' : p.type === 'Sidecar' ? 'CAR' : 'IMG';
+          return `
         <tr>
           <td>
             <div class="cell-post">
               ${
-                p.displayUrl
-                  ? `<img class="cell-post-thumb" src="${esc(imgProxy(p.displayUrl))}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'cell-post-thumb-fallback\\'>${esc(p.type === 'Video' ? 'REEL' : p.type === 'Sidecar' ? 'CAR' : 'IMG')}</div>'" />`
-                  : `<div class="cell-post-thumb-fallback">${esc(p.type === 'Video' ? 'REEL' : p.type === 'Sidecar' ? 'CAR' : 'IMG')}</div>`
+                thumbSrc
+                  ? `<img class="cell-post-thumb" src="${esc(thumbSrc)}" alt="" loading="lazy" data-fallback-kind="table-thumb" data-fallback-label="${shortType}" />`
+                  : `<div class="cell-post-thumb-fallback">${shortType}</div>`
               }
               <div class="cell-caption">${esc(p.caption || '(No caption)')}</div>
             </div>
@@ -498,10 +526,10 @@ function renderPostsTab() {
               : '—'
           }</td>
           <td style="white-space:nowrap;color:var(--ink-secondary)">${fmtDateShort(p.timestamp)}</td>
-          <td><a href="${esc(p.url)}" target="_blank" rel="noopener">View ↗</a></td>
+          <td><a href="${esc(safeHref)}" target="_blank" rel="noopener noreferrer">View ↗</a></td>
         </tr>
-      `
-        )
+      `;
+        })
         .join('')
     : `<tr><td colspan="8" class="empty-state">No posts match your filters.</td></tr>`;
 }
@@ -513,34 +541,27 @@ function renderReplicableTrends() {
   const sourcesList = document.getElementById('trend-sources-list');
   const showMoreWrap = document.getElementById('trends-show-more-wrap');
   const showMoreBtn = document.getElementById('trends-show-more-btn');
-  const refreshBtn = document.getElementById('refresh-trends-btn');
 
   if (!grid || !trends) return;
 
   if (sourcesDrawer) {
     sourcesDrawer.classList.toggle('hidden', !state.trendSourcesOpen);
   }
-  if (refreshBtn) {
-    refreshBtn.classList.toggle('loading', Boolean(state.trendsSyncing));
-    refreshBtn.disabled = Boolean(state.trendsSyncing || state.data?.syncInProgress);
-  }
 
-  // Render tracked trend sources chips
   if (sourcesList) {
     sourcesList.innerHTML = (trends.sources || [])
-      .map(
-        (s) => `
-        <span class="source-chip" title="${esc(s.name)} (${esc(s.categoryLabel)}) · ${fmtNum(s.followers)} followers">
+      .map((s) => {
+        const href = safeInstagramUrl(`https://www.instagram.com/${s.handle}/`);
+        return `
+        <a class="source-chip" href="${esc(href || '#')}" target="_blank" rel="noopener noreferrer" title="${esc(s.name)} (${esc(s.categoryLabel)}) · ${fmtNum(s.followers)} followers">
           <span class="cat-dot ${esc(s.category)}"></span>
           <span>@${esc(s.handle)}</span>
-          <button type="button" class="source-chip-remove" data-remove-trend-source="${esc(s.handle)}" aria-label="Remove @${esc(s.handle)}">✕</button>
-        </span>
-      `
-      )
+        </a>
+      `;
+      })
       .join('');
   }
 
-  // Update category button labels with counts
   const counts = trends.countsByCategory || {};
   document.querySelectorAll('#trend-cat-filter .seg-btn').forEach((btn) => {
     const cat = btn.dataset.trendCat;
@@ -562,7 +583,7 @@ function renderReplicableTrends() {
       : (trends.items || []).filter((t) => t.category === state.trendCategory);
 
   if (!filtered.length) {
-    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">No trends loaded for this category yet. Click <strong>Refresh Trends</strong> to fetch the latest posts.</div>`;
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">No trends available for this category right now.</div>`;
     showMoreWrap?.classList.add('hidden');
     return;
   }
@@ -576,13 +597,15 @@ function renderReplicableTrends() {
         t.vsAccountAvg && t.vsAccountAvg >= 1.2
           ? `${t.format} · ${t.vsAccountAvg}× avg`
           : t.format;
+      const safeHref = safeInstagramUrl(t.url) || '#';
+      const imgSrc = imgProxy(t.displayUrl);
       const fallbackHtml = `<div class="post-media-fallback"><strong>@${esc(t.sourceHandle)}</strong><span>Watch on Instagram ↗</span></div>`;
       return `
         <article class="trend-card" data-trend-id="${esc(t.id)}">
-          <a href="${esc(t.url)}" target="_blank" rel="noopener" class="trend-card-media">
+          <a href="${esc(safeHref)}" target="_blank" rel="noopener noreferrer" class="trend-card-media">
             ${
-              t.displayUrl
-                ? `<img src="${esc(imgProxy(t.displayUrl))}" alt="" loading="lazy" onerror="this.outerHTML='<div class=\\'post-media-fallback\\'><strong>@${esc(t.sourceHandle)}</strong><span>Watch on Instagram ↗</span></div>'" />`
+              imgSrc
+                ? `<img src="${esc(imgSrc)}" alt="" loading="lazy" data-fallback-kind="post-card" data-fallback-handle="${esc(t.sourceHandle)}" data-fallback-sub="Watch on Instagram ↗" />`
                 : fallbackHtml
             }
             <span class="trend-cat-badge ${esc(t.category)}">${esc(t.categoryLabel)}</span>
@@ -607,7 +630,7 @@ function renderReplicableTrends() {
               <span class="trend-stats-mini">${t.likesHidden ? 'Likes hidden' : `${fmtNum(t.likes)} likes`} · ${fmtNum(t.comments)} cmts</span>
               <div class="trend-foot-actions">
                 <button type="button" class="btn btn-secondary btn-xs" data-copy-brief="${esc(t.id)}">Copy Brief</button>
-                <a class="btn btn-secondary btn-xs" href="${esc(t.url)}" target="_blank" rel="noopener">IG ↗</a>
+                <a class="btn btn-secondary btn-xs" href="${esc(safeHref)}" target="_blank" rel="noopener noreferrer">IG ↗</a>
               </div>
             </div>
           </div>
@@ -631,7 +654,6 @@ function renderReplicableTrends() {
 function renderCompetitionTab() {
   const { snapshot } = state.data;
 
-  // Competition Alerts
   const compAlerts = snapshot.notifications.filter(
     (n) => n.category === 'competition' && !state.dismissedAlerts.has(n.id) && matchesRegion(n)
   );
@@ -640,7 +662,6 @@ function renderCompetitionTab() {
     ? compAlerts.map(renderAlertCard).join('')
     : `<div class="empty-state">No local competition alerts for this region right now.</div>`;
 
-  // Market Matchups
   const matchups = snapshot.marketMatchups.filter(matchesRegion);
   const grid = document.getElementById('market-matchups-grid');
   grid.innerHTML = matchups.length
@@ -690,9 +711,8 @@ function renderCompetitionTab() {
       `
         )
         .join('')
-    : `<div class="empty-state">No market matchups in this region filter yet. Add a local competitor on the right!</div>`;
+    : `<div class="empty-state">No market matchups in this region filter yet.</div>`;
 
-  // Competitors Watchlist Table
   const comps = snapshot.competitors.filter(matchesRegion);
   const tbody = document.getElementById('competitors-table-body');
   tbody.innerHTML = comps.length
@@ -716,14 +736,11 @@ function renderCompetitionTab() {
           <td class="num">${c.engagementRate}%</td>
           <td class="num">${c.reelsSharePct}%</td>
           <td style="white-space:nowrap;color:var(--ink-secondary)">${fmtRelative(c.lastPostAt)}</td>
-          <td>
-            <button type="button" class="btn-danger-ghost" data-remove-comp="${esc(c.handle)}" title="Remove from watchlist">Remove</button>
-          </td>
         </tr>
       `
         )
         .join('')
-    : `<tr><td colspan="9" class="empty-state">No competitors tracked for this region.</td></tr>`;
+    : `<tr><td colspan="8" class="empty-state">No competitors tracked for this region.</td></tr>`;
 }
 
 function renderCampusesTab() {
@@ -773,41 +790,61 @@ function renderCampusesTab() {
 }
 
 function renderSettingsTab() {
-  const { snapshot, apifyUsage, apifyConfigured, history } = state.data;
-  const used = Number(apifyUsage?.monthlyUsageUsd || 0);
-  const limit = Number(apifyUsage?.maxMonthlyUsageUsd || 7);
-  const pct = Math.min(100, Math.round((used / Math.max(0.01, limit)) * 100));
-  const estPerFullSync = ((snapshot.campuses.length + snapshot.competitors.length) * 0.0026).toFixed(3);
+  const { snapshot, history } = state.data;
+  const rules = snapshot.alertRules || {};
+  const trendSourcesCount = snapshot.replicableTrends?.sources?.length || 0;
 
-  document.getElementById('apify-usage-panel').innerHTML = `
-    <div>
-      <div class="bar-item-head">
-        <span>Apify Monthly Free-Tier Spend</span>
-        <span class="mono">$${used.toFixed(3)} / $${limit.toFixed(2)} (${pct}%)</span>
-      </div>
-      <div class="bar-track">
-        <div class="bar-fill ${pct > 80 ? '' : 'secondary'}" style="width:${Math.max(2, pct)}%"></div>
-      </div>
+  document.getElementById('status-overview-panel').innerHTML = `
+    <div class="usage-row">
+      <span>Access Mode</span>
+      <strong class="mono">Read-Only (HTTPS Protected)</strong>
     </div>
     <div class="usage-row">
-      <span>Connection Status</span>
-      <strong class="mono">${apifyConfigured && apifyUsage?.connected ? `Connected (@${esc(apifyUsage.username)})` : 'Check apify_api_token'}</strong>
+      <span>Milan Institute Accounts</span>
+      <strong class="mono">${snapshot.campuses.length} active</strong>
     </div>
     <div class="usage-row">
-      <span>Estimated Cost per Full Sync (${snapshot.campuses.length + snapshot.competitors.length} accounts)</span>
-      <strong class="mono">~$${estPerFullSync}</strong>
+      <span>Local Competitor Accounts</span>
+      <strong class="mono">${snapshot.competitors.length} tracked</strong>
     </div>
     <div class="usage-row">
-      <span>Last Sync Completed</span>
+      <span>Instagram Trend Sources</span>
+      <strong class="mono">${trendSourcesCount} creators</strong>
+    </div>
+    <div class="usage-row">
+      <span>Last Data Update</span>
       <strong class="mono">${snapshot.runMeta?.syncedAt ? fmtDateShort(snapshot.runMeta.syncedAt) + ' · ' + fmtRelative(snapshot.runMeta.syncedAt) : '—'}</strong>
     </div>
     <div class="usage-row">
-      <span>Last Apify Run Cost</span>
-      <strong class="mono">$${Number(snapshot.runMeta?.usageUsd || 0).toFixed(4)}</strong>
+      <span>Saved History Snapshots</span>
+      <strong class="mono">${history?.length || 0}</strong>
+    </div>
+  `;
+
+  document.getElementById('active-rules-panel').innerHTML = `
+    <div class="usage-row">
+      <span>Breakout Post Multiplier</span>
+      <strong class="mono">${rules.breakoutMultiplier ?? 2.0}× campus avg</strong>
     </div>
     <div class="usage-row">
-      <span>Historical Snapshots Saved</span>
-      <strong class="mono">${history?.length || 0} syncs</strong>
+      <span>Min Interactions for Breakout</span>
+      <strong class="mono">${rules.minBreakoutInteractions ?? 10} interactions</strong>
+    </div>
+    <div class="usage-row">
+      <span>Quiet Campus Warning</span>
+      <strong class="mono">${rules.staleDaysWarning ?? 7} days</strong>
+    </div>
+    <div class="usage-row">
+      <span>Quiet Campus Urgent</span>
+      <strong class="mono">${rules.staleDaysUrgent ?? 14} days</strong>
+    </div>
+    <div class="usage-row">
+      <span>Competitor Promo Lookback</span>
+      <strong class="mono">${rules.competitorPromoWindowDays ?? 14} days</strong>
+    </div>
+    <div class="usage-row">
+      <span>Rival Out-Posting Alert Ratio</span>
+      <strong class="mono">${rules.competitorCadenceGapRatio ?? 1.8}×</strong>
     </div>
   `;
 }
@@ -822,12 +859,14 @@ function openAccountDrawer(handle, role) {
     snapshot.competitors.find((a) => a.handle === handle);
   if (!acct) return;
 
+  const safeHref = safeInstagramUrl(acct.url) || '#';
+
   document.getElementById('drawer-header-content').innerHTML = `
     ${renderAvatar(acct)}
     <div>
       <h2 style="margin:0;font-size:17px">${esc(acct.name)}</h2>
       <div style="font-size:12.5px;color:var(--ink-muted)">
-        <a href="${esc(acct.url)}" target="_blank" rel="noopener">@${esc(acct.handle)} ↗</a>
+        <a href="${esc(safeHref)}" target="_blank" rel="noopener noreferrer">@${esc(acct.handle)} ↗</a>
         · ${esc(acct.market)}
       </div>
     </div>
@@ -859,7 +898,7 @@ function openAccountDrawer(handle, role) {
       ${
         acct.posts.length
           ? acct.posts.map(renderPostCard).join('')
-          : `<div class="empty-state" style="grid-column:1/-1">No public grid posts scraped for this account yet.</div>`
+          : `<div class="empty-state" style="grid-column:1/-1">No public grid posts available for this account yet.</div>`
       }
     </div>
   `;
@@ -885,7 +924,6 @@ function switchTab(tabName) {
   });
 }
 
-// Event bindings
 document.addEventListener('click', async (e) => {
   const tabBtn = e.target.closest('.tab-btn');
   if (tabBtn) {
@@ -944,10 +982,11 @@ document.addEventListener('click', async (e) => {
     const id = copyBriefBtn.dataset.copyBrief;
     const item = (state.data?.snapshot?.replicableTrends?.items || []).find((t) => t.id === id);
     if (item) {
+      const safeRef = safeInstagramUrl(item.url) || '';
       const brief = [
         `MILAN CAMPUS TREND BRIEF (${item.categoryLabel} · ${item.format})`,
         `Trend Format: ${item.archetype} (${item.effort})`,
-        `Reference Post: ${item.url} (@${item.sourceHandle})`,
+        `Reference Post: ${safeRef} (@${item.sourceHandle})`,
         ``,
         `How to Film / Replicate:`,
         item.replicationPlaybook,
@@ -969,24 +1008,6 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  const removeTrendBtn = e.target.closest('[data-remove-trend-source]');
-  if (removeTrendBtn) {
-    const handle = removeTrendBtn.dataset.removeTrendSource;
-    if (!confirm(`Remove @${handle} from your Instagram trend sources?`)) return;
-    try {
-      const res = await fetch(`/api/trend-sources/${encodeURIComponent(handle)}`, { method: 'DELETE' });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to remove source');
-      state.data.snapshot = json.snapshot;
-      state.data.config = json.config;
-      renderReplicableTrends();
-      showToast(`Removed @${handle} from tracked trend sources.`);
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
-    return;
-  }
-
   const dismissBtn = e.target.closest('[data-dismiss-alert]');
   if (dismissBtn) {
     state.dismissedAlerts.add(dismissBtn.dataset.dismissAlert);
@@ -999,25 +1020,6 @@ document.addEventListener('click', async (e) => {
     state.dismissedAlerts.clear();
     saveDismissed();
     renderAll();
-    return;
-  }
-
-  const removeCompBtn = e.target.closest('[data-remove-comp]');
-  if (removeCompBtn) {
-    e.stopPropagation();
-    const handle = removeCompBtn.dataset.removeComp;
-    if (!confirm(`Remove @${handle} from your local competition watchlist?`)) return;
-    try {
-      const res = await fetch(`/api/competitors/${encodeURIComponent(handle)}`, { method: 'DELETE' });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to remove');
-      state.data.snapshot = json.snapshot;
-      state.data.config = json.config;
-      renderAll();
-      showToast(`Removed @${handle} from local competition watchlist.`);
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
     return;
   }
 
@@ -1069,154 +1071,6 @@ document.getElementById('campus-search').addEventListener('input', (e) => {
 document.getElementById('campus-health-filter').addEventListener('change', (e) => {
   state.campusHealth = e.target.value;
   renderCampusesTab();
-});
-
-document.getElementById('sync-now-btn').addEventListener('click', async () => {
-  if (!state.data) return;
-  state.data.syncInProgress = true;
-  renderHeaderAndKpis();
-  showToast('Starting live Apify sync across all Milan campuses and local competitors… This takes ~25–45 seconds.');
-
-  try {
-    const res = await fetch('/api/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || `Sync failed (${res.status})`);
-    state.data.snapshot = json.snapshot;
-    state.data.apifyUsage = json.apifyUsage;
-    state.data.lastSyncError = null;
-    showToast(`Live sync complete! Updated ${json.scrapedCount} accounts ($${Number(json.usageUsd || 0).toFixed(4)} Apify usage).`);
-  } catch (err) {
-    state.data.lastSyncError = err.message;
-    showToast(`Sync failed: ${err.message}`, 'error');
-  } finally {
-    state.data.syncInProgress = false;
-    renderAll();
-  }
-});
-
-document.getElementById('add-competitor-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = document.getElementById('add-comp-submit');
-  const handle = document.getElementById('comp-handle').value.trim();
-  const name = document.getElementById('comp-name').value.trim();
-  const market = document.getElementById('comp-market').value;
-  const notes = document.getElementById('comp-notes').value.trim();
-
-  btn.disabled = true;
-  btn.textContent = 'Fetching live IG profile…';
-
-  try {
-    const res = await fetch('/api/competitors', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ handle, name, market, notes, syncNow: true })
-    });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || 'Could not add competitor');
-    state.data.snapshot = json.snapshot;
-    state.data.config = json.config;
-    if (json.apifyUsage) state.data.apifyUsage = json.apifyUsage;
-    e.target.reset();
-    renderAll();
-    if (json.warning) {
-      showToast(json.warning, 'error');
-    } else {
-      showToast(`Added ${name} (@${json.competitor.handle}) and fetched live stats!`);
-    }
-  } catch (err) {
-    showToast(err.message, 'error');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Add & Fetch Live Stats';
-  }
-});
-
-document.getElementById('rules-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = document.getElementById('save-rules-btn');
-  btn.disabled = true;
-  try {
-    const payload = {
-      breakoutMultiplier: Number(document.getElementById('rule-breakout').value),
-      minBreakoutInteractions: Number(document.getElementById('rule-min-eng').value),
-      staleDaysWarning: Number(document.getElementById('rule-stale-warn').value),
-      staleDaysUrgent: Number(document.getElementById('rule-stale-urgent').value),
-      competitorPromoWindowDays: Number(document.getElementById('rule-promo-days').value),
-      competitorCadenceGapRatio: Number(document.getElementById('rule-cadence-ratio').value)
-    };
-    const res = await fetch('/api/rules', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || 'Failed to save rules');
-    state.data.snapshot = json.snapshot;
-    renderAll();
-    showToast('Alert rules saved and all notifications recalculated.');
-  } catch (err) {
-    showToast(err.message, 'error');
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-document.getElementById('refresh-trends-btn')?.addEventListener('click', async () => {
-  if (!state.data || state.trendsSyncing || state.data.syncInProgress) return;
-  state.trendsSyncing = true;
-  renderReplicableTrends();
-  showToast('Refreshing live Cosmetology, Esthetician, Barbering & Pop Culture trends (~$0.03)…');
-
-  try {
-    const res = await fetch('/api/sync', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ scope: 'trends' })
-    });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || `Trends sync failed (${res.status})`);
-    state.data.snapshot = json.snapshot;
-    if (json.apifyUsage) state.data.apifyUsage = json.apifyUsage;
-    showToast(`Trends updated! Refreshed ${json.scrapedCount} creator feeds ($${Number(json.usageUsd || 0).toFixed(4)}).`);
-  } catch (err) {
-    showToast(`Trend refresh failed: ${err.message}`, 'error');
-  } finally {
-    state.trendsSyncing = false;
-    renderAll();
-  }
-});
-
-document.getElementById('add-trend-source-form')?.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = document.getElementById('add-trend-src-submit');
-  const handle = document.getElementById('trend-src-handle').value.trim();
-  const name = document.getElementById('trend-src-name').value.trim();
-  const category = document.getElementById('trend-src-cat').value;
-
-  btn.disabled = true;
-  btn.textContent = 'Fetching…';
-
-  try {
-    const res = await fetch('/api/trend-sources', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ handle, name, category, syncNow: true })
-    });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || 'Could not add trend source');
-    state.data.snapshot = json.snapshot;
-    state.data.config = json.config;
-    if (json.apifyUsage) state.data.apifyUsage = json.apifyUsage;
-    e.target.reset();
-    renderReplicableTrends();
-    if (json.warning) showToast(json.warning, 'error');
-    else showToast(`Added @${json.source.handle} and loaded live trends!`);
-  } catch (err) {
-    showToast(err.message, 'error');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Add & Fetch';
-  }
 });
 
 loadDashboard();

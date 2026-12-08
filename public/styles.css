@@ -661,12 +661,17 @@ a:hover {
 .pill-positive { background: var(--positive-soft); color: var(--positive); }
 .pill-neutral { background: var(--brand-platinum); color: var(--ink-secondary); }
 
+.alert-item > div {
+  min-width: 0;
+}
+
 .alert-title {
   margin: 0 0 4px;
   font-size: 14px;
   font-weight: 700;
   color: var(--brand-black);
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .alert-summary {
@@ -674,6 +679,7 @@ a:hover {
   font-size: 13px;
   color: var(--ink-secondary);
   line-height: 1.48;
+  overflow-wrap: anywhere;
 }
 
 .alert-meta-row {

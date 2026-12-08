@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Milan Institute · IG Pulse — Campus Watchboard &amp; Local Competition</title>
-  <meta name="description" content="Live Instagram watchboard for Milan Institute campus accounts with post stats, trend notifications, and local competitor intelligence." />
+  <meta name="description" content="Instagram watchboard for Milan Institute campus accounts with post stats, trend notifications, and local competitor intelligence." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Didact+Gothic&family=JetBrains+Mono:wght@400;500;600&family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -26,15 +26,8 @@
         <div class="masthead-actions">
           <div class="sync-meta" id="sync-meta">
             <span class="status-dot" id="status-dot"></span>
-            <span id="last-synced-text">Loading live feed…</span>
+            <span id="last-synced-text">Loading feed…</span>
           </div>
-          <a href="/api/export.csv" class="btn btn-header-outline" id="export-csv-btn" download>
-            Export CSV
-          </a>
-          <button type="button" class="btn btn-primary" id="sync-now-btn">
-            <span class="btn-spinner" aria-hidden="true"></span>
-            <span class="btn-label">Sync Live Data</span>
-          </button>
         </div>
       </div>
     </div>
@@ -57,7 +50,7 @@
             All 19 Campuses
           </button>
           <button class="tab-btn" data-tab="settings" role="tab" aria-selected="false" id="tab-settings">
-            Sync &amp; Alert Rules
+            Alert Rules &amp; Status
           </button>
         </nav>
 
@@ -197,7 +190,7 @@
         <div class="surface-head">
           <div>
             <h2>Replicable Instagram Trends</h2>
-            <p class="surface-sub">Live high-performing formats across Cosmetology, Esthetician, Barbering &amp; Pop Culture — ready for campuses to film</p>
+            <p class="surface-sub">High-performing formats across Cosmetology, Esthetician, Barbering &amp; Pop Culture — ready for campuses to film</p>
           </div>
           <div class="trends-controls">
             <div class="segmented" id="trend-cat-filter">
@@ -207,11 +200,7 @@
               <button class="seg-btn" data-trend-cat="barbering">Barbering</button>
               <button class="seg-btn" data-trend-cat="pop_culture">Pop Culture</button>
             </div>
-            <button type="button" class="btn btn-secondary" id="toggle-trend-sources-btn">Sources</button>
-            <button type="button" class="btn btn-primary" id="refresh-trends-btn">
-              <span class="btn-spinner" aria-hidden="true"></span>
-              <span class="btn-label">Refresh Trends</span>
-            </button>
+            <button type="button" class="btn btn-secondary" id="toggle-trend-sources-btn">Tracked Sources</button>
           </div>
         </div>
 
@@ -219,25 +208,14 @@
           <div class="trend-sources-top">
             <div>
               <div class="sources-heading">Tracked Trendsetter Accounts</div>
-              <div class="sources-sub">Add any Cosmetology, Esthetician, Barbering, or Pop Culture creator (~$0.003 to fetch)</div>
+              <div class="sources-sub">Industry leaders monitored across Cosmetology, Esthetician, Barbering &amp; Pop Culture</div>
             </div>
-            <form id="add-trend-source-form" class="inline-source-form">
-              <input type="text" id="trend-src-handle" required placeholder="@handle or IG URL" class="input-sm" />
-              <input type="text" id="trend-src-name" required placeholder="Account name" class="input-sm" />
-              <select id="trend-src-cat" class="select-sm" aria-label="Trend category">
-                <option value="cosmetology">Cosmetology</option>
-                <option value="esthetician">Esthetician</option>
-                <option value="barbering">Barbering</option>
-                <option value="pop_culture">Pop Culture</option>
-              </select>
-              <button type="submit" class="btn btn-primary" id="add-trend-src-submit">Add &amp; Fetch</button>
-            </form>
           </div>
           <div class="trend-sources-chips" id="trend-sources-list"></div>
         </div>
 
         <div class="trends-grid" id="replicable-trends-grid">
-          <div class="empty-state">Loading live replicable trends…</div>
+          <div class="empty-state">Loading replicable trends…</div>
         </div>
 
         <div class="trends-footer hidden" id="trends-show-more-wrap">
@@ -292,46 +270,14 @@
 
     <!-- TAB 3: LOCAL COMPETITION -->
     <section class="tab-panel" id="panel-competition" role="tabpanel">
-      <div class="comp-top-grid">
-        <div class="surface">
-          <div class="surface-head">
-            <div>
-              <h2>Local Competition Alerts</h2>
-              <p class="surface-sub">Rival viral posts, active enrollment/salon promos, and posting cadence gaps in your markets</p>
-            </div>
+      <div class="surface">
+        <div class="surface-head">
+          <div>
+            <h2>Local Competition Alerts</h2>
+            <p class="surface-sub">Rival viral posts, active enrollment/salon promos, and posting cadence gaps in your markets</p>
           </div>
-          <div class="alert-feed" id="competition-alert-feed"></div>
         </div>
-
-        <div class="surface">
-          <div class="surface-head compact">
-            <div>
-              <h2>Add Local Competitor</h2>
-              <p class="surface-sub">Track any local beauty or career school IG handle (~$0.003 to fetch)</p>
-            </div>
-          </div>
-          <form id="add-competitor-form" class="stack-form">
-            <div class="form-row">
-              <label for="comp-handle">Instagram Handle or URL</label>
-              <input type="text" id="comp-handle" required placeholder="@rivalbeautyschool or instagram.com/..." />
-            </div>
-            <div class="form-row">
-              <label for="comp-name">School / Account Name</label>
-              <input type="text" id="comp-name" required placeholder="e.g. Aveda Institute San Antonio" />
-            </div>
-            <div class="form-row">
-              <label for="comp-market">Target Market</label>
-              <select id="comp-market" required></select>
-            </div>
-            <div class="form-row">
-              <label for="comp-notes">Notes (optional)</label>
-              <input type="text" id="comp-notes" placeholder="Programs or why we watch them" />
-            </div>
-            <button type="submit" class="btn btn-primary full-width" id="add-comp-submit">
-              Add &amp; Fetch Live Stats
-            </button>
-          </form>
-        </div>
+        <div class="alert-feed" id="competition-alert-feed"></div>
       </div>
 
       <div class="surface mt-24">
@@ -348,7 +294,7 @@
         <div class="surface-head">
           <div>
             <h2>Tracked Competitor Watchlist</h2>
-            <p class="surface-sub">Manage all monitored rival accounts and jump to their latest top posts</p>
+            <p class="surface-sub">Monitored local rival accounts — click any row to inspect their recent posts</p>
           </div>
         </div>
         <div class="table-wrap">
@@ -363,7 +309,6 @@
                 <th class="num">ER %</th>
                 <th class="num">Reels %</th>
                 <th>Last Post</th>
-                <th></th>
               </tr>
             </thead>
             <tbody id="competitors-table-body"></tbody>
@@ -372,7 +317,7 @@
       </div>
     </section>
 
-    <!-- TAB 4: ALL 20 CAMPUSES -->
+    <!-- TAB 4: ALL 19 CAMPUSES -->
     <section class="tab-panel" id="panel-campuses" role="tabpanel">
       <div class="surface">
         <div class="surface-head">
@@ -414,55 +359,27 @@
       </div>
     </section>
 
-    <!-- TAB 5: SYNC & ALERT RULES -->
+    <!-- TAB 5: ALERT RULES & STATUS (Read-Only, Zero Provider/Billing Exposure) -->
     <section class="tab-panel" id="panel-settings" role="tabpanel">
       <div class="settings-grid">
         <div class="surface">
           <div class="surface-head compact">
             <div>
-              <h2>Apify Connection &amp; Monthly Budget</h2>
-              <p class="surface-sub">Data persists in your Apify Key-Value Store so Render restarts never lose history</p>
+              <h2>Watchboard Status</h2>
+              <p class="surface-sub">Read-only public view · protected by strict HTTPS &amp; security headers</p>
             </div>
           </div>
-          <div class="usage-panel" id="apify-usage-panel"></div>
+          <div class="usage-panel" id="status-overview-panel"></div>
         </div>
 
         <div class="surface">
           <div class="surface-head compact">
             <div>
-              <h2>Notification Thresholds</h2>
-              <p class="surface-sub">Tune when Trend and Local Competition alerts fire across your dashboard</p>
+              <h2>Active Notification Thresholds</h2>
+              <p class="surface-sub">Current rules governing Trend &amp; Local Competition alerts</p>
             </div>
           </div>
-          <form id="rules-form" class="stack-form">
-            <div class="form-grid-2">
-              <div class="form-row">
-                <label for="rule-breakout">Breakout Post Multiplier (× campus avg)</label>
-                <input type="number" step="0.1" min="1.2" max="10" id="rule-breakout" />
-              </div>
-              <div class="form-row">
-                <label for="rule-min-eng">Min Interactions for Breakout</label>
-                <input type="number" min="3" max="500" id="rule-min-eng" />
-              </div>
-              <div class="form-row">
-                <label for="rule-stale-warn">Quiet Campus Warning (days)</label>
-                <input type="number" min="2" max="30" id="rule-stale-warn" />
-              </div>
-              <div class="form-row">
-                <label for="rule-stale-urgent">Quiet Campus Urgent (days)</label>
-                <input type="number" min="5" max="60" id="rule-stale-urgent" />
-              </div>
-              <div class="form-row">
-                <label for="rule-promo-days">Competitor Promo Window (days)</label>
-                <input type="number" min="3" max="45" id="rule-promo-days" />
-              </div>
-              <div class="form-row">
-                <label for="rule-cadence-ratio">Rival Out-Posting Alert Ratio (×)</label>
-                <input type="number" step="0.1" min="1.1" max="5" id="rule-cadence-ratio" />
-              </div>
-            </div>
-            <button type="submit" class="btn btn-primary" id="save-rules-btn">Save Rules &amp; Recalculate Alerts</button>
-          </form>
+          <div class="usage-panel" id="active-rules-panel"></div>
         </div>
       </div>
     </section>
