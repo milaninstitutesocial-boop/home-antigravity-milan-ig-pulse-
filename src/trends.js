@@ -1,3 +1,5 @@
+import { sanitizeInstagramUrl, isAllowedInstagramImageUrl } from './config.js';
+
 function safeNum(val) {
   const n = Number(val);
   return Number.isFinite(n) ? n : 0;
@@ -153,14 +155,19 @@ export function buildReplicableTrends({ rawItems = [], trendSources = [], nowMs 
         const ageDays = ts ? Math.max(0, (nowMs - ts) / 86_400_000) : null;
         const hashtags = extractHashtags(p);
 
+        const rawDisplay = p.displayUrl || (Array.isArray(p.images) ? p.images[0] : '') || '';
+        const rawAvatar = raw?.profilePicUrlHD || raw?.profilePicUrl || '';
         return {
           id: String(p.id || p.shortCode || `${handle}-${ts || Math.random()}`),
           shortCode: p.shortCode || '',
-          url: p.url || (p.shortCode ? `https://www.instagram.com/p/${p.shortCode}/` : `https://www.instagram.com/${handle}/`),
+          url: sanitizeInstagramUrl(
+            p.url || (p.shortCode ? `https://www.instagram.com/p/${p.shortCode}/` : ''),
+            handle
+          ),
           sourceHandle: handle,
           sourceName: src.name || raw?.fullName || `@${handle}`,
           sourceFollowers: followers,
-          sourceAvatar: raw?.profilePicUrlHD || raw?.profilePicUrl || '',
+          sourceAvatar: isAllowedInstagramImageUrl(rawAvatar) ? rawAvatar : '',
           category: src.category || 'cosmetology',
           categoryLabel: CATEGORY_LABELS[src.category] || 'Cosmetology',
           type: p.type || 'Image',
@@ -172,7 +179,7 @@ export function buildReplicableTrends({ rawItems = [], trendSources = [], nowMs 
           comments,
           views,
           interactions,
-          displayUrl: p.displayUrl || (Array.isArray(p.images) ? p.images[0] : '') || '',
+          displayUrl: isAllowedInstagramImageUrl(rawDisplay) ? rawDisplay : '',
           timestamp: p.timestamp || null,
           ageDays: ageDays !== null ? round(ageDays, 1) : null,
           isPinned: Boolean(p.isPinned)
@@ -185,6 +192,7 @@ export function buildReplicableTrends({ rawItems = [], trendSources = [], nowMs 
       ? visible.reduce((s, p) => s + p.interactions, 0) / visible.length
       : 0;
 
+    const rawSrcPic = raw?.profilePicUrlHD || raw?.profilePicUrl || '';
     sourcesStatus.push({
       handle,
       name: src.name,
@@ -193,7 +201,7 @@ export function buildReplicableTrends({ rawItems = [], trendSources = [], nowMs 
       followers,
       loaded: Boolean(raw),
       recentCount: normalized.length,
-      profilePicUrl: raw?.profilePicUrlHD || raw?.profilePicUrl || ''
+      profilePicUrl: isAllowedInstagramImageUrl(rawSrcPic) ? rawSrcPic : ''
     });
 
     for (const p of normalized) {

@@ -1,4 +1,9 @@
-import { DEFAULT_ALERT_RULES, DEFAULT_TREND_SOURCES } from './config.js';
+import {
+  DEFAULT_ALERT_RULES,
+  DEFAULT_TREND_SOURCES,
+  sanitizeInstagramUrl,
+  isAllowedInstagramImageUrl
+} from './config.js';
 import { buildReplicableTrends } from './trends.js';
 
 const PROMO_PATTERNS = [
@@ -69,10 +74,17 @@ export function normalizeRawProfile(raw, meta, role, nowMs = Date.now()) {
       const promoSignals = detectPromoSignals(caption);
       const rawType = p.type || 'Image';
 
+      const rawDisplayUrl = p.displayUrl || (Array.isArray(p.images) ? p.images[0] : '') || '';
+      const safeDisplayUrl = isAllowedInstagramImageUrl(rawDisplayUrl) ? rawDisplayUrl : '';
+      const safePostUrl = sanitizeInstagramUrl(
+        p.url || (p.shortCode ? `https://www.instagram.com/p/${p.shortCode}/` : ''),
+        handle
+      );
+
       return {
         id: String(p.id || p.shortCode || `${handle}-${ts || Math.random()}`),
         shortCode: p.shortCode || '',
-        url: p.url || (p.shortCode ? `https://www.instagram.com/p/${p.shortCode}/` : `https://www.instagram.com/${handle}/`),
+        url: safePostUrl,
         handle,
         accountName: meta.name || raw?.fullName || handle,
         role,
@@ -89,7 +101,7 @@ export function normalizeRawProfile(raw, meta, role, nowMs = Date.now()) {
         views,
         interactions,
         engagementRate: followers > 0 && !likesHidden ? round((interactions / followers) * 100, 2) : null,
-        displayUrl: p.displayUrl || (Array.isArray(p.images) ? p.images[0] : '') || '',
+        displayUrl: safeDisplayUrl,
         timestamp: p.timestamp || null,
         ageDays: ageDays !== null ? round(ageDays, 1) : null,
         isPinned: Boolean(p.isPinned),
@@ -149,6 +161,9 @@ export function normalizeRawProfile(raw, meta, role, nowMs = Date.now()) {
         : null;
   }
 
+  const rawProfilePic = raw?.profilePicUrlHD || raw?.profilePicUrl || '';
+  const safeProfilePic = isAllowedInstagramImageUrl(rawProfilePic) ? rawProfilePic : '';
+
   return {
     handle,
     name: meta.name || raw?.fullName || handle,
@@ -160,8 +175,8 @@ export function normalizeRawProfile(raw, meta, role, nowMs = Date.now()) {
     category: meta.category || role,
     pairedCampuses: meta.pairedCampuses || [],
     notes: meta.notes || '',
-    url: `https://www.instagram.com/${handle}/`,
-    profilePicUrl: raw?.profilePicUrlHD || raw?.profilePicUrl || '',
+    url: sanitizeInstagramUrl(`https://www.instagram.com/${handle}/`, handle),
+    profilePicUrl: safeProfilePic,
     biography: raw?.biography || '',
     verified: Boolean(raw?.verified),
     private: Boolean(raw?.private),
@@ -737,9 +752,6 @@ export function buildAnalyticsSnapshot({
   return {
     generatedAt: new Date(nowMs).toISOString(),
     runMeta: {
-      runId: runMeta.runId || null,
-      datasetId: runMeta.datasetId || null,
-      usageUsd: runMeta.usageUsd || 0,
       syncedAt: runMeta.finishedAt || new Date(nowMs).toISOString()
     },
     kpis: {

@@ -352,3 +352,46 @@ export function normalizeHandle(input) {
   cleaned = cleaned.split(/[/?#]/)[0];
   return cleaned.replace(/[^a-z0-9._]/g, '');
 }
+
+export function sanitizeHttpsUrl(rawUrl, allowedHosts = null) {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  if (!trimmed.toLowerCase().startsWith('https://')) return null;
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+    if (parsed.port && parsed.port !== '443') return null;
+
+    const host = parsed.hostname.toLowerCase();
+    if (!host || host === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':')) {
+      return null;
+    }
+
+    if (Array.isArray(allowedHosts) && allowedHosts.length) {
+      const ok = allowedHosts.some((rule) =>
+        rule.startsWith('.') ? host.endsWith(rule) : host === rule
+      );
+      if (!ok) return null;
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizeInstagramUrl(rawUrl, fallbackHandle = '') {
+  const safe = sanitizeHttpsUrl(rawUrl, ['instagram.com', 'www.instagram.com']);
+  if (safe) return safe;
+  const h = normalizeHandle(fallbackHandle);
+  return h ? `https://www.instagram.com/${h}/` : null;
+}
+
+export function isAllowedInstagramImageUrl(rawUrl) {
+  return Boolean(
+    sanitizeHttpsUrl(rawUrl, ['cdninstagram.com', '.cdninstagram.com', '.fbcdn.net'])
+  );
+}
+
