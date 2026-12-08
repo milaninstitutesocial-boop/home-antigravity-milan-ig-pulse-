@@ -1,5 +1,6 @@
 import express from 'express';
 import compression from 'compression';
+import helmet from 'helmet';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -9,14 +10,13 @@ import {
   DEFAULT_ALERT_RULES,
   EXCLUDED_HANDLES,
   MARKETS,
-  normalizeHandle
+  normalizeHandle,
+  isAllowedInstagramImageUrl
 } from './src/config.js';
 import {
   getApifyToken,
-  getApifyUsage,
   kvGet,
   kvSet,
-  scrapeInstagramProfiles,
   fetchLatestCompletedDataset
 } from './src/apify.js';
 import { buildAnalyticsSnapshot } from './src/analytics.js';
@@ -24,16 +24,93 @@ import { buildAnalyticsSnapshot } from './src/analytics.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
+const IS_PROD = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+// Enforce HTTPS in production behind reverse proxy (Render)
+app.use((req, res, next) => {
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  const host = String(req.headers.host || '').toLowerCase();
+  const isLocal = host.startsWith('localhost') || host.startsWith('127.0.0.1');
+  if (IS_PROD && !isLocal && proto === 'http') {
+    return res.redirect(301, `https://${req.headers.host}${req.originalUrl}`);
+  }
+  next();
+});
+
+// Strict Helmet security headers & Content Security Policy
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'self'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+        objectSrc: ["'none'"],
+        scriptSrc: ["'self'"],
+        scriptSrcAttr: ["'none'"],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+        imgSrc: ["'self'", 'data:'],
+        connectSrc: ["'self'"],
+        ...(IS_PROD ? { upgradeInsecureRequests: [] } : {})
+      }
+    },
+    crossOriginEmbedderPolicy: false,
+    crossOriginOpenerPolicy: { policy: 'same-origin' },
+    crossOriginResourcePolicy: { policy: 'same-origin' },
+    frameguard: { action: 'deny' },
+    hsts: IS_PROD ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
+    referrerPolicy: { policy: 'no-referrer' }
+  })
+);
+
+// Public dashboard is strictly read-only (GET / HEAD only)
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD');
+    return res.status(405).json({ error: 'Method not allowed. Dashboard is read-only.' });
+  }
+  next();
+});
 
 app.use(compression());
-app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: '5m' }));
 
-// In-memory state hydrated from Apify KV Store on startup
+// Lightweight per-IP sliding-window rate limiter for API routes
+const rateHits = new Map();
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX_REQ = 300;
+
+function rateLimitApi(req, res, next) {
+  const ip = req.ip || 'unknown';
+  const now = Date.now();
+  const entry = rateHits.get(ip);
+  if (!entry || now - entry.start > RATE_WINDOW_MS) {
+    rateHits.set(ip, { start: now, count: 1 });
+    return next();
+  }
+  entry.count += 1;
+  if (entry.count > RATE_MAX_REQ) {
+    res.setHeader('Retry-After', '60');
+    return res.status(429).json({ error: 'Too many requests. Please wait a moment.' });
+  }
+  if (rateHits.size > 2000) {
+    for (const [k, v] of rateHits.entries()) {
+      if (now - v.start > RATE_WINDOW_MS) rateHits.delete(k);
+    }
+  }
+  next();
+}
+
+// In-memory state hydrated read-only from persistent store
 let state = {
   ready: false,
-  syncInProgress: false,
-  lastSyncError: null,
+  lastHydratedAt: 0,
   config: {
     campuses: DEFAULT_CAMPUSES,
     competitors: DEFAULT_COMPETITORS,
@@ -43,29 +120,15 @@ let state = {
   rawItems: [],
   runMeta: {},
   history: [],
-  snapshot: null,
-  apifyUsage: null
+  snapshot: null
 };
 
-// Simple LRU-style image cache for Instagram CDN thumbnails/avatars
+// Bounded LRU-style cache for proxied Instagram CDN images
 const imageCache = new Map();
+const inflightImages = new Map();
 const MAX_IMG_CACHE = 300;
+const MAX_IMG_BYTES = 5 * 1024 * 1024;
 const IMG_TTL_MS = 12 * 60 * 60 * 1000;
-
-function isAllowedImageUrl(rawUrl) {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase();
-    return (
-      host.endsWith('.cdninstagram.com') ||
-      host === 'cdninstagram.com' ||
-      host.endsWith('.fbcdn.net')
-    );
-  } catch {
-    return false;
-  }
-}
 
 function recomputeSnapshot() {
   state.snapshot = buildAnalyticsSnapshot({
@@ -76,43 +139,12 @@ function recomputeSnapshot() {
   });
 }
 
-function appendHistoryPoint() {
-  if (!state.snapshot) return;
-  const followersByHandle = {};
-  for (const c of state.snapshot.campuses) {
-    followersByHandle[c.handle] = c.followers;
-  }
-  for (const c of state.snapshot.competitors) {
-    followersByHandle[c.handle] = c.followers;
-  }
-
-  const point = {
-    at: new Date().toISOString(),
-    totalFollowers: state.snapshot.kpis.totalFollowers,
-    avgEngagementRate: state.snapshot.kpis.avgEngagementRate,
-    postsLast7d: state.snapshot.kpis.totalPostsLast7d,
-    followersByHandle
-  };
-
-  // Avoid duplicate snapshots within 30 minutes
-  const last = state.history[state.history.length - 1];
-  if (last && Date.now() - Date.parse(last.at) < 30 * 60 * 1000) {
-    state.history[state.history.length - 1] = point;
-  } else {
-    state.history.push(point);
-    if (state.history.length > 45) {
-      state.history = state.history.slice(-45);
-    }
-  }
-}
-
-async function hydrateOnStartup() {
+async function hydrateFromStore() {
   try {
-    const [savedConfig, savedRaw, savedHistory, usage] = await Promise.all([
+    const [savedConfig, savedRaw, savedHistory] = await Promise.all([
       kvGet('config'),
       kvGet('raw_profiles'),
-      kvGet('history'),
-      getApifyUsage()
+      kvGet('history')
     ]);
 
     if (savedConfig && Array.isArray(savedConfig.campuses) && savedConfig.campuses.length) {
@@ -127,7 +159,6 @@ async function hydrateOnStartup() {
           ? comp.pairedCampuses.filter((h) => !EXCLUDED_HANDLES.has(normalizeHandle(h)))
           : []
       }));
-      const hadExcluded = cleanedCampuses.length !== savedConfig.campuses.length;
       state.config = {
         campuses: cleanedCampuses,
         competitors: cleanedCompetitors,
@@ -137,9 +168,6 @@ async function hydrateOnStartup() {
             : DEFAULT_TREND_SOURCES,
         alertRules: { ...DEFAULT_ALERT_RULES, ...(savedConfig.alertRules || {}) }
       };
-      if (hadExcluded) {
-        await kvSet('config', state.config);
-      }
     }
 
     if (Array.isArray(savedHistory)) {
@@ -148,384 +176,57 @@ async function hydrateOnStartup() {
 
     if (savedRaw && Array.isArray(savedRaw.items) && savedRaw.items.length) {
       state.rawItems = savedRaw.items;
-      state.runMeta = savedRaw.runMeta || {};
+      state.runMeta = { finishedAt: savedRaw.runMeta?.finishedAt || null };
     } else if (getApifyToken()) {
-      // Cold-start fallback: pull latest completed Apify dataset without incurring new run cost
       const latest = await fetchLatestCompletedDataset();
       if (latest && latest.items.length) {
         state.rawItems = latest.items;
-        state.runMeta = {
-          runId: latest.runId,
-          datasetId: latest.datasetId,
-          usageUsd: latest.usageUsd,
-          finishedAt: latest.finishedAt
-        };
+        state.runMeta = { finishedAt: latest.finishedAt };
         await kvSet('raw_profiles', {
           items: state.rawItems,
-          runMeta: state.runMeta
+          runMeta: { finishedAt: latest.finishedAt }
         });
       }
     }
 
-    state.apifyUsage = usage;
     recomputeSnapshot();
-    if (state.rawItems.length && !state.history.length) {
-      appendHistoryPoint();
-      await kvSet('history', state.history);
-    }
+    state.lastHydratedAt = Date.now();
     state.ready = true;
     console.log(
-      `[startup] Hydrated Milan IG Pulse: ${state.rawItems.length} raw profiles, ${state.snapshot?.notifications?.length || 0} notifications.`
+      `[startup] Hydrated Milan IG Pulse (read-only): ${state.rawItems.length} profiles, ${state.snapshot?.notifications?.length || 0} alerts.`
     );
   } catch (err) {
-    console.error('[startup] Hydration error:', err);
+    console.error('[startup] Hydration error:', err.message);
     recomputeSnapshot();
     state.ready = true;
   }
 }
 
-// Routes
-app.get('/api/health', (_req, res) => {
+// Read-only API endpoints (no sync, no CSV export, no billing/account leakage)
+app.get('/api/health', rateLimitApi, (_req, res) => {
   res.json({
     ok: true,
     ready: state.ready,
-    apifyConfigured: Boolean(getApifyToken()),
-    syncInProgress: state.syncInProgress,
-    profilesLoaded: state.rawItems.length,
     syncedAt: state.runMeta?.finishedAt || null
   });
 });
 
-app.get('/api/dashboard', async (_req, res) => {
-  if (!state.ready) {
-    await hydrateOnStartup();
+app.get('/api/dashboard', rateLimitApi, async (_req, res) => {
+  const STALE_MS = 30 * 60 * 1000;
+  if (!state.ready || Date.now() - state.lastHydratedAt > STALE_MS) {
+    await hydrateFromStore();
   }
   res.json({
     snapshot: state.snapshot,
-    config: state.config,
     markets: MARKETS,
     history: state.history.map((h) => ({
       at: h.at,
       totalFollowers: h.totalFollowers,
       avgEngagementRate: h.avgEngagementRate,
       postsLast7d: h.postsLast7d
-    })),
-    syncInProgress: state.syncInProgress,
-    lastSyncError: state.lastSyncError,
-    apifyUsage: state.apifyUsage,
-    apifyConfigured: Boolean(getApifyToken())
+    }))
   });
 });
-
-app.post('/api/sync', async (req, res) => {
-  if (!getApifyToken()) {
-    return res.status(400).json({ error: 'Apify API token is not configured on the server.' });
-  }
-  if (state.syncInProgress) {
-    return res.status(409).json({ error: 'A live Apify sync is already running. Please wait a moment.' });
-  }
-
-  const requestedHandles = Array.isArray(req.body?.handles)
-    ? req.body.handles.map(normalizeHandle).filter(Boolean)
-    : null;
-
-  const scope = String(req.body?.scope || 'all').toLowerCase();
-  const trendHandles = (state.config.trendSources || DEFAULT_TREND_SOURCES).map((t) => t.handle);
-  const allHandles = [
-    ...state.config.campuses.map((c) => c.handle),
-    ...state.config.competitors.map((c) => c.handle),
-    ...trendHandles
-  ];
-  const targetHandles =
-    requestedHandles && requestedHandles.length
-      ? requestedHandles
-      : scope === 'trends'
-        ? trendHandles
-        : allHandles;
-
-  state.syncInProgress = true;
-  state.lastSyncError = null;
-
-  try {
-    const result = await scrapeInstagramProfiles(targetHandles);
-
-    // Merge new raw items with existing ones (so single-competitor or trends-only syncs preserve campus data)
-    const mergedMap = new Map();
-    for (const item of state.rawItems) {
-      const k = (item.username || '').toLowerCase();
-      if (k) mergedMap.set(k, item);
-    }
-    for (const item of result.items) {
-      const k = (item.username || '').toLowerCase();
-      if (k) mergedMap.set(k, item);
-    }
-
-    state.rawItems = [...mergedMap.values()];
-    state.runMeta = {
-      runId: result.runId,
-      datasetId: result.datasetId,
-      usageUsd: result.usageUsd,
-      finishedAt: result.finishedAt || new Date().toISOString()
-    };
-
-    recomputeSnapshot();
-    if (scope !== 'trends') {
-      appendHistoryPoint();
-    }
-    state.apifyUsage = await getApifyUsage();
-
-    await Promise.all([
-      kvSet('raw_profiles', { items: state.rawItems, runMeta: state.runMeta }),
-      kvSet('history', state.history),
-      kvSet('config', state.config)
-    ]);
-
-    res.json({
-      ok: true,
-      scope,
-      scrapedCount: result.items.length,
-      usageUsd: result.usageUsd,
-      snapshot: state.snapshot,
-      apifyUsage: state.apifyUsage
-    });
-  } catch (err) {
-    state.lastSyncError = err.message;
-    console.error('[sync] Error:', err);
-    res.status(500).json({ error: err.message });
-  } finally {
-    state.syncInProgress = false;
-  }
-});
-
-app.post('/api/trend-sources', async (req, res) => {
-  try {
-    const handle = normalizeHandle(req.body?.handle);
-    if (!handle) {
-      return res.status(400).json({ error: 'Please provide a valid Instagram handle or profile URL.' });
-    }
-    const sources = state.config.trendSources || DEFAULT_TREND_SOURCES;
-    if (sources.some((s) => s.handle === handle)) {
-      return res.status(409).json({ error: `@${handle} is already in your trend sources.` });
-    }
-    const validCategories = new Set(['cosmetology', 'esthetician', 'barbering', 'pop_culture']);
-    const category = validCategories.has(req.body?.category) ? req.body.category : 'cosmetology';
-    const name = String(req.body?.name || `@${handle}`).trim().slice(0, 80);
-    const focus = String(req.body?.focus || '').trim().slice(0, 140);
-
-    const source = { handle, name, category, focus };
-    state.config.trendSources = [...sources, source];
-    await kvSet('config', state.config);
-
-    let scraped = false;
-    let warning = null;
-    if (req.body?.syncNow !== false && getApifyToken() && !state.syncInProgress) {
-      state.syncInProgress = true;
-      try {
-        const result = await scrapeInstagramProfiles([handle]);
-        const validItem = result.items.find((i) => !i.error && i.username);
-        if (validItem) {
-          const merged = new Map(state.rawItems.map((i) => [(i.username || '').toLowerCase(), i]));
-          merged.set(validItem.username.toLowerCase(), validItem);
-          state.rawItems = [...merged.values()];
-          await kvSet('raw_profiles', { items: state.rawItems, runMeta: state.runMeta });
-          scraped = true;
-        } else {
-          warning = `Added @${handle}, but Instagram returned no public posts (check spelling or privacy).`;
-        }
-        state.apifyUsage = await getApifyUsage();
-      } catch (err) {
-        warning = `Added @${handle}, but live fetch failed: ${err.message}`;
-      } finally {
-        state.syncInProgress = false;
-      }
-    }
-
-    recomputeSnapshot();
-    res.status(201).json({
-      ok: true,
-      source,
-      scraped,
-      warning,
-      snapshot: state.snapshot,
-      config: state.config,
-      apifyUsage: state.apifyUsage
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.delete('/api/trend-sources/:handle', async (req, res) => {
-  const handle = normalizeHandle(req.params.handle);
-  const sources = state.config.trendSources || DEFAULT_TREND_SOURCES;
-  const next = sources.filter((s) => s.handle !== handle);
-  if (next.length === sources.length) {
-    return res.status(404).json({ error: `Trend source @${handle} not found.` });
-  }
-  state.config.trendSources = next;
-  await kvSet('config', state.config);
-  recomputeSnapshot();
-  res.json({ ok: true, snapshot: state.snapshot, config: state.config });
-});
-
-app.post('/api/competitors', async (req, res) => {
-  try {
-    const handle = normalizeHandle(req.body?.handle);
-    if (!handle) {
-      return res.status(400).json({ error: 'Please provide a valid Instagram handle or profile URL.' });
-    }
-    if (state.config.competitors.some((c) => c.handle === handle)) {
-      return res.status(409).json({ error: `@${handle} is already in your local competition watchlist.` });
-    }
-    if (state.config.campuses.some((c) => c.handle === handle)) {
-      return res.status(400).json({ error: `@${handle} is already tracked as a Milan Institute campus.` });
-    }
-
-    const name = String(req.body?.name || `@${handle}`).trim().slice(0, 80);
-    const market = String(req.body?.market || 'Central Valley, CA').trim();
-    const stateCode = String(req.body?.state || '').trim() || (market.includes('TX') ? 'TX' : market.includes('CA') ? 'CA' : market.includes('NV') ? 'NV' : 'Local');
-    const pairedCampuses = Array.isArray(req.body?.pairedCampuses)
-      ? req.body.pairedCampuses.map(normalizeHandle).filter(Boolean)
-      : state.config.campuses.filter((c) => c.market === market).map((c) => c.handle);
-    const notes = String(req.body?.notes || '').trim().slice(0, 160);
-
-    const competitor = { handle, name, market, state: stateCode, pairedCampuses, notes };
-    state.config.competitors.push(competitor);
-    await kvSet('config', state.config);
-
-    // Optionally scrape just this new competitor (~$0.0026) so it populates immediately
-    let scraped = false;
-    let scrapeWarning = null;
-    if (req.body?.syncNow !== false && getApifyToken() && !state.syncInProgress) {
-      state.syncInProgress = true;
-      try {
-        const result = await scrapeInstagramProfiles([handle]);
-        const validItem = result.items.find((i) => !i.error && i.username);
-        if (validItem) {
-          const merged = new Map(state.rawItems.map((i) => [(i.username || '').toLowerCase(), i]));
-          merged.set(validItem.username.toLowerCase(), validItem);
-          state.rawItems = [...merged.values()];
-          await kvSet('raw_profiles', { items: state.rawItems, runMeta: state.runMeta });
-          scraped = true;
-        } else {
-          scrapeWarning = `Added @${handle}, but Instagram returned no public profile (check handle spelling or privacy).`;
-        }
-        state.apifyUsage = await getApifyUsage();
-      } catch (err) {
-        scrapeWarning = `Added @${handle}, but live fetch failed: ${err.message}`;
-      } finally {
-        state.syncInProgress = false;
-      }
-    }
-
-    recomputeSnapshot();
-    res.status(201).json({
-      ok: true,
-      competitor,
-      scraped,
-      warning: scrapeWarning,
-      snapshot: state.snapshot,
-      config: state.config,
-      apifyUsage: state.apifyUsage
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.delete('/api/competitors/:handle', async (req, res) => {
-  const handle = normalizeHandle(req.params.handle);
-  const before = state.config.competitors.length;
-  state.config.competitors = state.config.competitors.filter((c) => c.handle !== handle);
-  if (state.config.competitors.length === before) {
-    return res.status(404).json({ error: `Competitor @${handle} not found.` });
-  }
-  await kvSet('config', state.config);
-  recomputeSnapshot();
-  res.json({
-    ok: true,
-    snapshot: state.snapshot,
-    config: state.config
-  });
-});
-
-app.put('/api/rules', async (req, res) => {
-  const body = req.body || {};
-  const next = {
-    breakoutMultiplier: Math.min(10, Math.max(1.2, Number(body.breakoutMultiplier) || DEFAULT_ALERT_RULES.breakoutMultiplier)),
-    minBreakoutInteractions: Math.min(500, Math.max(3, Number(body.minBreakoutInteractions) || DEFAULT_ALERT_RULES.minBreakoutInteractions)),
-    staleDaysWarning: Math.min(30, Math.max(2, Number(body.staleDaysWarning) || DEFAULT_ALERT_RULES.staleDaysWarning)),
-    staleDaysUrgent: Math.min(60, Math.max(5, Number(body.staleDaysUrgent) || DEFAULT_ALERT_RULES.staleDaysUrgent)),
-    competitorPromoWindowDays: Math.min(45, Math.max(3, Number(body.competitorPromoWindowDays) || DEFAULT_ALERT_RULES.competitorPromoWindowDays)),
-    competitorCadenceGapRatio: Math.min(5, Math.max(1.1, Number(body.competitorCadenceGapRatio) || DEFAULT_ALERT_RULES.competitorCadenceGapRatio))
-  };
-  if (next.staleDaysUrgent <= next.staleDaysWarning) {
-    next.staleDaysUrgent = next.staleDaysWarning + 3;
-  }
-  state.config.alertRules = next;
-  await kvSet('config', state.config);
-  recomputeSnapshot();
-  res.json({
-    ok: true,
-    alertRules: next,
-    snapshot: state.snapshot
-  });
-});
-
-app.get('/api/export.csv', (_req, res) => {
-  const campuses = state.snapshot?.campuses || [];
-  const header = [
-    'Campus Name',
-    'Instagram Handle',
-    'State',
-    'Market',
-    'Followers',
-    'Total Posts',
-    'Posts (7d)',
-    'Posts (30d)',
-    'Posts/Week',
-    'Avg Likes',
-    'Avg Comments',
-    'Avg Interactions',
-    'Engagement Rate (%)',
-    'Reels Share (%)',
-    'Days Since Last Post',
-    'Health Status',
-    'Profile URL'
-  ];
-
-  const escapeCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = campuses.map((c) =>
-    [
-      c.name,
-      `@${c.handle}`,
-      c.state,
-      c.market,
-      c.followers,
-      c.totalPosts,
-      c.postsLast7d,
-      c.postsLast30d,
-      c.postsPerWeek,
-      c.avgLikes,
-      c.avgComments,
-      c.avgInteractions,
-      c.engagementRate,
-      c.reelsSharePct,
-      c.daysSinceLastPost ?? 'N/A',
-      c.healthStatus,
-      c.url
-    ]
-      .map(escapeCsv)
-      .join(',')
-  );
-
-  const csv = [header.map(escapeCsv).join(','), ...rows].join('\n');
-  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', 'attachment; filename="milan-ig-pulse-report.csv"');
-  res.send(csv);
-});
-
-const inflightImages = new Map();
 
 async function fetchImageWithRetry(url) {
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -534,16 +235,28 @@ async function fetchImageWithRetry(url) {
     try {
       const upstream = await fetch(url, {
         signal: controller.signal,
+        redirect: 'error',
         headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
           Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8'
         }
       });
       clearTimeout(timer);
       if (upstream.ok) {
-        const contentType = upstream.headers.get('content-type') || 'image/jpeg';
+        const contentType = String(upstream.headers.get('content-type') || '').toLowerCase();
+        if (!contentType.startsWith('image/')) {
+          return { status: 415 };
+        }
+        const contentLen = Number(upstream.headers.get('content-length') || 0);
+        if (contentLen > MAX_IMG_BYTES) {
+          return { status: 413 };
+        }
         const buffer = Buffer.from(await upstream.arrayBuffer());
-        return { buffer, contentType, status: 200 };
+        if (buffer.length > MAX_IMG_BYTES) {
+          return { status: 413 };
+        }
+        return { buffer, contentType: contentType.split(';')[0], status: 200 };
       }
       if (attempt === 1) return { status: upstream.status };
     } catch {
@@ -554,9 +267,9 @@ async function fetchImageWithRetry(url) {
   return { status: 502 };
 }
 
-app.get('/api/img', async (req, res) => {
-  const url = String(req.query.url || '');
-  if (!isAllowedImageUrl(url)) {
+app.get('/api/img', rateLimitApi, async (req, res) => {
+  const url = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+  if (!isAllowedInstagramImageUrl(url)) {
     return res.status(400).end();
   }
 
@@ -564,6 +277,7 @@ app.get('/api/img', async (req, res) => {
   if (cached && Date.now() - cached.at < IMG_TTL_MS) {
     res.setHeader('Content-Type', cached.contentType);
     res.setHeader('Cache-Control', 'public, max-age=43200');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     return res.send(cached.buffer);
   }
 
@@ -586,7 +300,13 @@ app.get('/api/img', async (req, res) => {
 
   res.setHeader('Content-Type', result.contentType);
   res.setHeader('Cache-Control', 'public, max-age=43200');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.send(result.buffer);
+});
+
+// Explicitly block removed or unknown API routes
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'Not found' });
 });
 
 // Fallback to index.html for SPA
@@ -595,6 +315,6 @@ app.get('*', (_req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`Milan IG Pulse listening on http://localhost:${PORT}`);
-  hydrateOnStartup();
+  console.log(`Milan IG Pulse listening on port ${PORT}`);
+  hydrateFromStore();
 });
